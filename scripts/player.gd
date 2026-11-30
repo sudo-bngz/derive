@@ -1,0 +1,268 @@
+extends XROrigin3D
+## The explorer.
+##
+## In the headset:
+##   left stick ........ walk (relative to where you look)
+##   left trigger ...... run
+##   right stick ←/→ ... snap turn
+##   A button .......... toggle flying
+##   right stick ↑/↓ ... up / down while flying
+##
+## On a computer (no headset; handy for testing on a Mac):
+##   click ............. capture the mouse, Esc releases it
+##   W A S D ........... move (physical keys, so Z Q S D on AZERTY)
+##   Shift ............. run
+##   F ................. toggle flying, E / Q (A on AZERTY) = up / down
+##
+## There is no physics engine involved: the ground height comes straight
+## from the world generator, which is cheaper and can never fall through.
+
+const WorldGen := preload("res://scripts/world_gen.gd")
+const Terrain := preload("res://scripts/terrain.gd")
+
+const WALK_SPEED := 4.0
+const RUN_SPEED := 9.0
+const FLY_SPEED := 28.0
+const SNAP_ANGLE := 30.0
+const EYE_HEIGHT := 1.7           # desktop only; in VR your real height is used
+const BODY_RADIUS := 0.35
+const MOUSE_SENSITIVITY := 0.0025
+
+var gen: WorldGen
+var terrain: Terrain
+var xr_active := false
+var camera: Camera3D
+var flying := false
+
+var _left: XRController3D
+var _right: XRController3D
+var _snap_ready := true
+var _pitch := 0.0
+var _fall_speed := 0.0
+var _grounded_once := false
+var _fly_key_down := false
+var _tree_cell := Vector2i(2147483647, 2147483647)
+var _near_trees: Array[WorldGen.TreeSpot] = []
+
+
+func setup(p_gen: WorldGen, p_terrain: Terrain, p_xr_active: bool) -> void:
+	gen = p_gen
+	terrain = p_terrain
+	xr_active = p_xr_active
+
+	if xr_active:
+		camera = XRCamera3D.new()
+		_left = _make_controller("left_hand")
+		_right = _make_controller("right_hand")
+		_right.button_pressed.connect(_on_right_button)
+	else:
+		camera = Camera3D.new()
+		camera.position = Vector3(0.0, EYE_HEIGHT, 0.0)
+		camera.fov = 80.0
+	camera.near = 0.08
+	camera.far = 1500.0
+	camera.current = true
+	add_child(camera)
+
+
+func _make_controller(tracker_name: String) -> XRController3D:
+	var c := XRController3D.new()
+	c.tracker = tracker_name
+	add_child(c)
+	# a small block so you can see where your hands are
+	var hand := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.05, 0.05, 0.12)
+	hand.mesh = shape
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.92, 0.90, 0.85)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hand.material_override = mat
+	c.add_child(hand)
+	return c
+
+
+func _on_right_button(button: String) -> void:
+	if button == "ax_button":
+		_toggle_fly()
+
+
+func _toggle_fly() -> void:
+	flying = not flying
+	_fall_speed = 0.0
+
+
+## Puts the player at an absolute world position, facing `look_at_xz`.
+func place(pos: Vector2, look_at_xz: Vector2) -> void:
+	var size := WorldGen.CHUNK_SIZE
+	var dir := (look_at_xz - pos).normalized()
+	rotation = Vector3(0.0, atan2(-dir.x, -dir.y), 0.0)
+	position = Vector3(
+			pos.x - terrain.origin_chunk.x * size,
+			gen.height(pos.x, pos.y),
+			pos.y - terrain.origin_chunk.y * size)
+	_grounded_once = false
+
+
+func head_position() -> Vector3:
+	return camera.global_position
+
+
+## Absolute world x/z of the player's head.
+func world_position() -> Vector2:
+	var size := WorldGen.CHUNK_SIZE
+	var p := camera.global_position
+	return Vector2(p.x + terrain.origin_chunk.x * size, p.z + terrain.origin_chunk.y * size)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if xr_active:
+		return
+	if event is InputEventMouseButton:
+		var click := event as InputEventMouseButton
+		if click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			var motion := event as InputEventMouseMotion
+			rotate_y(-motion.relative.x * MOUSE_SENSITIVITY)
+			_pitch = clampf(_pitch - motion.relative.y * MOUSE_SENSITIVITY, -1.5, 1.5)
+			camera.rotation = Vector3(_pitch, 0.0, 0.0)
+	elif event is InputEventKey:
+		var key := event as InputEventKey
+		if key.pressed and key.physical_keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Called once per frame by main.gd.
+func step(delta: float) -> void:
+	var move := Vector2.ZERO      # x = strafe right, y = forward
+	var vertical := 0.0
+	var running := false
+
+	if xr_active:
+		move = _left.get_vector2("primary")
+		if move.length() < 0.15:
+			move = Vector2.ZERO
+		running = _left.get_float("trigger") > 0.5
+		var stick := _right.get_vector2("primary")
+		if absf(stick.x) < 0.3:
+			_snap_ready = true
+		elif _snap_ready and absf(stick.x) > 0.6:
+			_snap_ready = false
+			_turn(-signf(stick.x) * deg_to_rad(SNAP_ANGLE))
+		if absf(stick.y) > 0.25:
+			vertical = stick.y
+	else:
+		if Input.is_physical_key_pressed(KEY_W):
+			move.y += 1.0
+		if Input.is_physical_key_pressed(KEY_S):
+			move.y -= 1.0
+		if Input.is_physical_key_pressed(KEY_D):
+			move.x += 1.0
+		if Input.is_physical_key_pressed(KEY_A):
+			move.x -= 1.0
+		if move.length() > 1.0:
+			move = move.normalized()
+		running = Input.is_physical_key_pressed(KEY_SHIFT)
+		if Input.is_physical_key_pressed(KEY_E):
+			vertical += 1.0
+		if Input.is_physical_key_pressed(KEY_Q):
+			vertical -= 1.0
+		var fly_key := Input.is_physical_key_pressed(KEY_F)
+		if fly_key and not _fly_key_down:
+			_toggle_fly()
+		_fly_key_down = fly_key
+
+	var speed := WALK_SPEED
+	if flying:
+		speed = FLY_SPEED * (2.5 if running else 1.0)
+	elif running:
+		speed = RUN_SPEED
+
+	# horizontal motion, relative to where the head looks
+	var view := camera.global_transform.basis
+	var forward := Vector3(-view.z.x, 0.0, -view.z.z)
+	var right := Vector3(view.x.x, 0.0, view.x.z)
+	if forward.length() < 0.001 or right.length() < 0.001:
+		forward = -global_transform.basis.z
+		right = global_transform.basis.x
+	forward = forward.normalized()
+	right = right.normalized()
+	var shift := (forward * move.y + right * move.x) * speed * delta
+
+	var before := world_position()
+	var after := before + Vector2(shift.x, shift.z)
+	var ground := _ground_at(after)
+	if position.y - ground < 6.0:
+		after = _push_out(after)
+		ground = _ground_at(after)
+	position += Vector3(after.x - before.x, 0.0, after.y - before.y)
+
+	# vertical motion
+	if not _grounded_once:
+		position.y = ground
+		_grounded_once = true
+	elif flying:
+		position.y = maxf(ground, position.y + vertical * speed * 0.6 * delta)
+	elif position.y > ground + 0.4:
+		_fall_speed = minf(_fall_speed + 25.0 * delta, 60.0)
+		position.y = maxf(ground, position.y - _fall_speed * delta)
+	else:
+		_fall_speed = 0.0
+		position.y = lerpf(position.y, ground, 1.0 - exp(-14.0 * delta))
+
+
+## Height the feet stand on: the terrain, or just under the surface of a
+## lake so the head always stays above water.
+func _ground_at(p: Vector2) -> float:
+	return maxf(gen.height(p.x, p.y), WorldGen.WATER_LEVEL - 1.2)
+
+
+## Rotates the rig around the head, so the view turns on the spot.
+func _turn(angle: float) -> void:
+	var pivot := camera.global_position
+	var t := global_transform
+	t.origin -= pivot
+	t = t.rotated(Vector3.UP, angle)
+	t.origin += pivot
+	global_transform = t
+
+
+## Keeps the player out of house walls and tree trunks.
+func _push_out(p: Vector2) -> Vector2:
+	var village := gen.village_at(p.x, p.y)
+	if village != null:
+		for house in village.houses:
+			var rel := p - house.pos
+			var c := cos(house.yaw)
+			var s := sin(house.yaw)
+			# world -> house-local (x = width axis, y = depth axis)
+			var lx := rel.x * c - rel.y * s
+			var lz := rel.x * s + rel.y * c
+			var hx := house.size.x * 0.5 + BODY_RADIUS
+			var hz := house.size.z * 0.5 + BODY_RADIUS
+			if absf(lx) < hx and absf(lz) < hz:
+				if hx - absf(lx) < hz - absf(lz):
+					lx = hx if lx >= 0.0 else -hx
+				else:
+					lz = hz if lz >= 0.0 else -hz
+				p = house.pos + Vector2(lx * c + lz * s, -lx * s + lz * c)
+
+	var cell := Vector2i(floori(p.x / WorldGen.TREE_CELL), floori(p.y / WorldGen.TREE_CELL))
+	if cell != _tree_cell:
+		_tree_cell = cell
+		_near_trees.clear()
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				var spot := gen.tree_at(cell.x + dx, cell.y + dz)
+				if spot != null:
+					_near_trees.append(spot)
+	for spot in _near_trees:
+		var trunk := Vector2(spot.x, spot.z)
+		var reach := 0.3 * spot.scale + BODY_RADIUS
+		var rel := p - trunk
+		var dist := rel.length()
+		if dist < reach and dist > 0.0001:
+			p = trunk + rel / dist * reach
+	return p
