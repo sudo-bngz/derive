@@ -37,7 +37,7 @@ To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 | A button               | Toggle flying                     |
 | Right stick up/down    | Up / down while flying            |
 
-Houses and tree trunks block you. In lakes you wade with your head above the
+Houses, tree trunks and stones block you. In lakes you wade with your head above the
 water.
 
 ## Documentation
@@ -58,8 +58,9 @@ scripts/
   main.gd              OpenXR start-up, sky, sun, fog, water, per-frame loop
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail
-  props.gd             Low-poly tree and house geometry
+  props.gd             Low-poly tree and house geometry; loads the stones
   player.gd            VR rig, locomotion, desktop fallback, collisions
+assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)
 ```
 

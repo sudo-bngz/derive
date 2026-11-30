@@ -43,6 +43,8 @@ var _grounded_once := false
 var _fly_key_down := false
 var _tree_cell := Vector2i(2147483647, 2147483647)
 var _near_trees: Array[WorldGen.TreeSpot] = []
+var _stone_cell := Vector2i(2147483647, 2147483647)
+var _near_stones: Array[WorldGen.StoneSpot] = []
 
 
 func setup(p_gen: WorldGen, p_terrain: Terrain, p_xr_active: bool) -> void:
@@ -229,7 +231,7 @@ func _turn(angle: float) -> void:
 	global_transform = t
 
 
-## Keeps the player out of house walls and tree trunks.
+## Keeps the player out of house walls, tree trunks and stones.
 func _push_out(p: Vector2) -> Vector2:
 	var village := gen.village_at(p.x, p.y)
 	if village != null:
@@ -265,4 +267,21 @@ func _push_out(p: Vector2) -> Vector2:
 		var dist := rel.length()
 		if dist < reach and dist > 0.0001:
 			p = trunk + rel / dist * reach
+
+	var scell := Vector2i(floori(p.x / WorldGen.STONE_CELL), floori(p.y / WorldGen.STONE_CELL))
+	if scell != _stone_cell:
+		_stone_cell = scell
+		_near_stones.clear()
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				var stone := gen.stone_at(scell.x + dx, scell.y + dz)
+				if stone != null:
+					_near_stones.append(stone)
+	for stone in _near_stones:
+		var centre := Vector2(stone.x, stone.z)
+		var reach := stone.radius + BODY_RADIUS
+		var rel := p - centre
+		var dist := rel.length()
+		if dist < reach and dist > 0.0001:
+			p = centre + rel / dist * reach
 	return p

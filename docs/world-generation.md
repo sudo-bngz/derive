@@ -105,6 +105,34 @@ hash.
 The same function serves the chunk builder and the player's collision, so a
 trunk you see is a trunk you bump into.
 
+## Stones
+
+`stone_at(ix, iz)` works like `tree_at`, on a coarser grid: `STONE_CELLS` = 2
+cells per chunk side (32 m each), at most one stone per cell. A cell is empty
+in water, inside a village, and most of the time.
+
+| Kind | Where | How often |
+|------|-------|-----------|
+| Boulder | Anywhere, more with altitude (from 60 m up to the treeline) and on uneven ground | 5 % of cells in gentle lowland, up to 70 % on rough heights |
+| Standing stone | Gentle, open lowland (below 70 m, little forest) | 2 % of those cells |
+| Broken column | Same | 1 % |
+| Urn | Same | 0.6 % |
+
+![A standing stone, a boulder, a broken column and an urn in the world](stones.png)
+
+Each kind has three models; the hash picks one, its size and its rotation.
+Boulders are half buried. The same function gives the player's collision: a
+circle of `radius` around each stone.
+
+The models are not built in code like trees. They are GLB files in
+`assets/stones/`, made with [alea](https://github.com/sudo-bngz/alea) from
+`stones.alea`, where each seed draws another set. `props.gd` reads them once
+at start-up into the same kind of template as a tree (a flat-shaded triangle
+list with vertex colours), so stones join each chunk's props surface and cost
+no extra draw call. `assets/stones/build.sh` makes them again; to add other
+shapes, change `stones.alea`, or add a kind in `world_gen.gd` and its file
+name in `props.gd`.
+
 ## Spawn
 
 `find_spawn()` looks for the village nearest to the world origin, within a
@@ -122,6 +150,8 @@ village it picks the first dry, gentle spot on a spiral from the origin.
 | Mountain height | The `190.0` factor in `base_height()` |
 | More villages | `VILLAGE_CHANCE`, or the rejection limits in `_make_village()` |
 | Denser forests | `0.72` in `tree_at()`, or `TREE_CELLS` (also raises the cost) |
+| More or fewer stones | The chances in `stone_at()` |
+| Other stones | `assets/stones/stones.alea`, then `assets/stones/build.sh` |
 | Treeline and snow | `TREELINE`, `SNOWLINE` |
 | Colours | The `COL_*` constants |
 

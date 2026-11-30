@@ -20,7 +20,7 @@ main.gd ──creates──▶ WorldGen   (world_gen.gd)  pure maths, no nodes
 | `main.gd` | `Node3D` | Starts OpenXR, builds sky, sun, fog and water, runs the per-frame loop |
 | `world_gen.gd` | `RefCounted` | Answers questions about the world at any position. Holds no scene state |
 | `terrain.gd` | `Node3D` | Decides which chunks should exist, builds them on threads, shows them |
-| `props.gd` | `RefCounted` | Triangle lists for trees and houses |
+| `props.gd` | `RefCounted` | Triangle lists for trees and houses, and for the stones read from `assets/stones/` |
 | `player.gd` | `XROrigin3D` | Input, movement, collisions, VR rig or desktop camera |
 
 `world_gen.gd` is the single source of truth. The terrain mesh, the height
@@ -48,7 +48,7 @@ The world is cut into 64 × 64 m chunks, identified by integer coordinates
 
 - **Surface 0, the ground**: an indexed grid with smooth normals and vertex
   colours, plus a "skirt" (a short wall hanging from each border).
-- **Surface 1, the props**: every tree and house of the chunk merged into one
+- **Surface 1, the props**: every tree, house and stone of the chunk merged into one
   non-indexed triangle list. Present only if the chunk has any.
 
 So a chunk costs one or two draw calls, and the whole world uses two
@@ -99,7 +99,8 @@ What the workers are allowed to touch:
 
 - `WorldGen`: read-only noise generators, plus the village cache, which has
   its own mutex.
-- `Props`: tree templates built once at start-up, then only read.
+- `Props`: tree and stone templates built once at start-up (on the main
+  thread, since stones are loaded resources), then only read.
 - Their own local arrays.
 
 They never touch a node or the rendering server. Meshes are created on the

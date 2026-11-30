@@ -1,5 +1,5 @@
 extends RefCounted
-## Low-poly geometry for trees and houses.
+## Low-poly geometry for trees, houses and stones.
 ##
 ## Everything is written as plain, non-indexed triangle lists with flat
 ## normals and vertex colours, so a whole chunk's props end up in a single
@@ -24,6 +24,11 @@ var _pine: Array[Buf] = []
 var _pine_far: Array[Buf] = []
 var _leaf: Array[Buf] = []
 var _leaf_far: Array[Buf] = []
+## Stones made with alea (assets/stones/): _stones[kind][variant].
+var _stones: Array = []
+
+const STONE_FILES := ["boulder", "menhir", "column", "urn"]   # indexed by WorldGen.BOULDER…
+const STONE_VARIANTS := 3
 
 
 func _init() -> void:
@@ -32,6 +37,11 @@ func _init() -> void:
 		_pine_far.append(_make_pine(PINE_TINTS[tint], true))
 		_leaf.append(_make_leaf(LEAF_TINTS[tint], false))
 		_leaf_far.append(_make_leaf(LEAF_TINTS[tint], true))
+	for kind in STONE_FILES.size():
+		var variants: Array[Buf] = []
+		for n in STONE_VARIANTS:
+			variants.append(_load_model("res://assets/stones/%s-%d.glb" % [STONE_FILES[kind], n + 1]))
+		_stones.append(variants)
 
 
 # ------------------------------------------------------------- primitives
@@ -146,6 +156,75 @@ func add_tree(b: Buf, spot: WorldGen.TreeSpot, at: Vector3, far: bool) -> void:
 	var rot := Basis(Vector3.UP, spot.yaw)
 	var s := spot.scale
 	var xf := Transform3D(rot.scaled(Vector3(s, s * spot.tall, s)), at)
+	b.v.append_array(xf * tmpl.v)
+	b.n.append_array(Transform3D(rot, Vector3.ZERO) * tmpl.n)
+	b.c.append_array(tmpl.c)
+
+
+# ----------------------------------------------------------------- stones
+
+## Reads a GLB model (made with alea) into a template: a plain triangle list
+## with flat normals and vertex colours, like everything else here. Call on
+## the main thread only. A missing or broken file gives an empty template,
+## so the world simply has no such stone.
+static func _load_model(path: String) -> Buf:
+	var b := Buf.new()
+	var scene := load(path) as PackedScene
+	if scene == null:
+		push_warning("props: cannot load %s" % path)
+		return b
+	var root := scene.instantiate()
+	var found := root.find_children("*", "MeshInstance3D", true, false)
+	if root is MeshInstance3D:
+		found.push_front(root)
+	for node: MeshInstance3D in found:
+		var xf := _transform_to(root, node)
+		for surface in node.mesh.get_surface_count():
+			var arrays := node.mesh.surface_get_arrays(surface)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var cols = arrays[Mesh.ARRAY_COLOR]
+			var idx = arrays[Mesh.ARRAY_INDEX]
+			var count: int = idx.size() if idx != null else verts.size()
+			for k in range(0, count - 2, 3):
+				var i0: int = idx[k] if idx != null else k
+				var i1: int = idx[k + 1] if idx != null else k + 1
+				var i2: int = idx[k + 2] if idx != null else k + 2
+				var p0 := xf * verts[i0]
+				var p1 := xf * verts[i1]
+				var p2 := xf * verts[i2]
+				# Godot front faces are clockwise
+				var nn := (p2 - p0).cross(p1 - p0)
+				if nn.length_squared() < 1e-12:
+					continue
+				nn = nn.normalized()
+				for p: Vector3 in [p0, p1, p2]:
+					b.v.push_back(p)
+					b.n.push_back(nn)
+				for i: int in [i0, i1, i2]:
+					# glTF colours are linear; our materials expect sRGB
+					var col: Color = cols[i] if cols != null else Color(0.55, 0.53, 0.5)
+					b.c.push_back(col.linear_to_srgb() if cols != null else col)
+	root.free()
+	return b
+
+
+static func _transform_to(root: Node, node: Node3D) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var n: Node = node
+	while n != null and n != root:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf
+
+
+## Appends one stone at `at` (chunk-local position).
+func add_stone(b: Buf, spot: WorldGen.StoneSpot, at: Vector3) -> void:
+	var tmpl: Buf = _stones[spot.kind][spot.variant]
+	if tmpl.v.is_empty():
+		return
+	var rot := Basis(Vector3.UP, spot.yaw)
+	var xf := Transform3D(rot.scaled(Vector3.ONE * spot.scale), at)
 	b.v.append_array(xf * tmpl.v)
 	b.n.append_array(Transform3D(rot, Vector3.ZERO) * tmpl.n)
 	b.c.append_array(tmpl.c)

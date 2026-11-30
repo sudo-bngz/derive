@@ -38,8 +38,9 @@ Caves are dark, so this step also needs a light the player carries.
 - Roads between neighbouring villages, flattened and coloured like village
   ground. They also give the walker something to follow.
 - Rivers flowing from the mountains to the lakes.
-- More to find: ruins, standing stones, bridges, lone cabins, each placed by
-  the same grid-hash method as villages.
+- More to find. Standing stones, boulders, broken columns and urns are in
+  (see "Stones" in world-generation.md). Still to do: ruins made of several
+  pieces, bridges, lone cabins.
 - Distinct regions (dry plateau, marsh, birch forest) from an additional
   low-frequency noise layer.
 
