@@ -190,14 +190,14 @@ func _draw(center: Vector2) -> void:
 	# towns and cities, pixel by pixel: streets, blocks, parks in green,
 	# industry in brown, and the towers of a city in a darker tone
 	for town in places:
-		var reach_px := int(town.half.length() / step) + 2
+		var reach_px := int(town.radius / step) + 2
 		var centre := (town.pos - origin) / step
 		for j in range(maxi(int(centre.y) - reach_px, 0), mini(int(centre.y) + reach_px, PIXELS - 1) + 1):
 			for i in range(maxi(int(centre.x) - reach_px, 0), mini(int(centre.x) + reach_px, PIXELS - 1) + 1):
 				var p := origin + Vector2(i + 0.5, j + 0.5) * step
 				if gen.town_distance(p.x, p.y, town) > 0.0:
 					continue
-				var block := gen.block_at_grid(town, gen.town_to_grid(town, p))
+				var block := gen.block_at(p.x, p.y, town)
 				var col := COL_STREET
 				if block != null:
 					col = COL_TOWN

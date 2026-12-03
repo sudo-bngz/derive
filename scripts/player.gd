@@ -22,6 +22,7 @@ extends XROrigin3D
 
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Terrain := preload("res://scripts/terrain.gd")
+const TownPlan := preload("res://scripts/town_plan.gd")
 
 const WALK_SPEED := 4.0
 const RUN_SPEED := 9.0
@@ -316,24 +317,28 @@ func _turn(angle: float) -> void:
 func _push_out(p: Vector2) -> Vector2:
 	var town := gen.town_at(p.x, p.y)
 	if town != null and gen.town_distance(p.x, p.y, town) < 0.0:
-		# buildings are boxes in the town's own (straight) coordinates
-		var g := gen.town_to_grid(town, p)
-		var block := gen.block_at_grid(town, g)
+		# buildings are convex shapes: step back out of the nearest wall
+		var local := p - town.pos
+		var block := gen.block_at_local(town, local)
 		if block != null:
-			var pushed := false
-			for bld in block.buildings:
-				var off := g - bld.pos
-				var bx := bld.size.x * 0.5 + BODY_RADIUS
-				var bz := bld.size.z * 0.5 + BODY_RADIUS
-				if absf(off.x) < bx and absf(off.y) < bz:
-					if bx - absf(off.x) < bz - absf(off.y):
-						off.x = bx if off.x >= 0.0 else -bx
-					else:
-						off.y = bz if off.y >= 0.0 else -bz
-					g = bld.pos + off
-					pushed = true
-			if pushed:
-				p = gen.town_to_world(town, g)
+			for bld in gen.buildings_of(town, block):
+				if local.distance_to(bld.center) > bld.radius + BODY_RADIUS:
+					continue
+				var deepest := -INF
+				var wall := Vector2.ZERO
+				var shape := bld.footprint
+				for i in shape.size():
+					var n := TownPlan.normal(shape[i], shape[(i + 1) % shape.size()])
+					var d := n.dot(local - shape[i])
+					if d > deepest:
+						deepest = d
+						wall = n
+				if deepest < -0.6:
+					# well inside (never by walking): out through the street front
+					local += bld.out * (BODY_RADIUS - bld.out.dot(local - bld.origin))
+				elif deepest < BODY_RADIUS:
+					local += wall * (BODY_RADIUS - deepest)
+			p = town.pos + local
 
 	var village := gen.village_at(p.x, p.y)
 	if village != null:

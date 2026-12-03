@@ -78,7 +78,7 @@ floor takes 16 ms to build (during the fade).
 
 A panel showing 4 km by 4 km around you, north up, with a 1 km grid:
 relief and snow, lakes, forests, country roads, villages (red squares),
-towns (grey blocks) and cities (street grid, parks in green, the towers in a
+towns (grey blocks) and cities (streets, parks in green, industry in brown, the towers in a
 darker tone). A red arrow shows where you are and where you look, and your
 coordinates are written underneath.
 

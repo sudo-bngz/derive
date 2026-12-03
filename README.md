@@ -2,7 +2,7 @@
 
 An infinite, procedural landscape to drift through on a Meta Quest 2: plains,
 forests, lakes, mountain ranges with snow, villages, towns and cities with
-winding streets, industry, traffic and passers-by, roads between them,
+avenues radiating from places, blocks of every shape, industry, traffic and passers-by, roads between them,
 buildings to enter, and sound. There is no
 goal other than walking and looking.
 
@@ -53,7 +53,7 @@ water.
 | [docs/quest-setup.md](docs/quest-setup.md) | Running on a computer, exporting to the Quest 2, performance tuning, troubleshooting |
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
-| [docs/towns.md](docs/towns.md) | Towns, cities and country roads: bent street layout, buildings, industry, street furniture, traffic and walkers |
+| [docs/towns.md](docs/towns.md) | Towns, cities and country roads: street plans (places, radial avenues, polygon blocks), buildings, industry, street furniture, traffic and walkers |
 | [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls, factories) and the map |
 | [docs/sound.md](docs/sound.md) | Ambiences, footsteps and music, made with alea, and how to make them again |
 | [docs/roadmap.md](docs/roadmap.md) | What is missing and how it could be built |
@@ -68,6 +68,7 @@ scripts/
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail
   props.gd             Low-poly tree and house geometry; loads the stones
+  town_plan.gd         Street plan of a town: places, avenues, blocks, building lots
   town.gd              Streets, buildings, street furniture, parked cars
   town_life.gd         Moving cars and walkers
   interior.gd          Floor plans: rooms, walls, furniture, stairs

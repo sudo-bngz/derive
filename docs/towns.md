@@ -1,10 +1,11 @@
 # Towns, cities and roads
 
-Besides villages, the world has **towns** (a few blocks), **cities** (one to
-two kilometres of streets with a core of towers) and **country roads** that
-link them. All of it is computed from the seed; nothing is stored.
+Besides villages, the world has **towns** (about ten blocks around a small
+place), **cities** (one to two kilometres of streets radiating from great
+places) and **country roads** that link them. All of it is computed from the
+seed; nothing is stored.
 
-![A city seen from the air](city-skyline.jpg)
+![A city from above: avenues meeting at a place](city-above.jpg)
 
 This runs in Godot 4.7.2 in desktop mode. It has not been tried on a headset.
 
@@ -14,53 +15,78 @@ Towns use the same 640 m cell grid as villages (`world_gen.gd`,
 `_make_town()`). A cell holds a town, a village, or nothing.
 
 1. With probability `TOWN_CHANCE` (0.32) a cell is a candidate.
-2. The centre is placed in the middle 30 % of the cell, so the town and its
+2. The centre is placed in the middle 20 % of the cell, so the town and its
    flattened surroundings always fit inside the cell.
-3. The site is rejected in the mountains, if any of nine sample points is
-   under 1.5 m (water), or if they differ by more than 22 m.
+3. The site is rejected in the mountains, if the land under any corner of
+   the outline is under 1.5 m (water), or if the corners differ by more than
+   22 m.
+
+![A small town: four streets from a place with a fountain, and the roads that reach its gates](town.jpg)
 
 With the default seed that gives about one town per 6 km² and one village per
 2.6 km².
 
-## Streets that bend
+## Street plans
 
-![A city from above: uneven blocks, turned and bent](streets.jpg)
+![A city plan: avenues from two places, side streets, blocks with courtyards](plan.png)
 
-A town is designed on a grid, then deformed, so that no two streets are
-parallel and none is straight:
+A town is laid out the way old European cities look from above
+(`scripts/town_plan.gd`):
 
-1. **Uneven blocks.** Every column and every row of the grid has its own
-   width (plus or minus 30 % in a city).
-2. **An angle.** The whole town is turned by a random angle.
-3. **A bend.** A smooth displacement (up to about 30 m in a city, 10 m in a
-   town) moves every point, with broad curves and smaller wobbles on top. It
-   fades to nothing at the town's edge, which stays a rectangle.
+1. **An outline.** An irregular convex shape, 1.1 to 1.8 km across for a
+   city, about 200 m for a town. A ring street runs just inside it.
+2. **Places and avenues.** A city has a great place, usually a second one,
+   and six or eight straight avenues radiating from the first (four from the
+   second), each running across the whole city to a gate on the outline. A
+   town has one small place and four streets. Two more boulevards cross a
+   city without passing through a place.
+3. **Side streets.** Each piece between the avenues is cut by a straight
+   street across its long side, at a right angle to its longest edge (give or
+   take four degrees), and the halves are cut again until they are the size
+   of a block. Streets therefore end on other streets, and each quarter has
+   its own direction.
+4. **Blocks.** What is left between the streets: convex polygons, mostly
+   four-sided, no two alike. The pointed ends of the blocks around a place
+   are cut off, which is what opens the place.
 
-Everything about a town (blocks, buildings, doors, cars, walkers) is
-described in the straight "grid coordinates" and bent on the way to the
-world: `town_to_world()` and `town_to_grid()` in `world_gen.gd`. Roads and
-sidewalks are cut into 12 m pieces so they follow the curves; buildings keep
-straight walls but become slightly skewed, as in an old town. Collisions,
-doors and the map use the inverse of the bend, exact to about a millimetre.
+Every street is straight. Avenues are 20 m wide with a planted strip and a
+row of trees down the middle; main side streets are 12 m, the others 10 m.
 
-This is a deformed grid, not a plan grown from history: there are no
-boulevards cutting diagonally through blocks and no squares where six
-streets meet.
+**Buildings follow their block.** Each side of a block gets a row of
+buildings whose footprints are cut from the block's own shape: a building's
+front is on the street, its sides are shared with its neighbours, and at a
+corner the two rows meet along the bisector. Rows are 11 to 13 m deep and
+leave a courtyard in the middle; in a tower district they are deep enough to
+meet, and the block is solid. A building can be a trapezoid or a triangle
+with a cut corner, like a real corner building.
+
+**Places** are paved, with a monument: a triumphal arch on a city's great
+place, facing down the first avenue; a column on the second; a fountain in a
+town.
+
+**Country roads** now arrive at the gates, so the road from the next town
+runs straight into an avenue.
+
+Checked on the start city (164 blocks, 3 139 buildings): every block is
+convex and found by position; no building leaves its block or overlaps
+another; every one of the 2 923 doors is detected from the sidewalk and none
+is blocked; the paths of the cars never touch a block.
+
+What this plan does not have: curved streets, streets of different ages
+(a medieval core inside a newer grid), a river, or bridges.
 
 ## Industry
 
 ![The industrial district of a city](industry.jpg)
 
-![A small town with its factory, and the roads that reach it](town.jpg)
-
-Each city has an industrial district: three wide columns of blocks on its
-west or east side, over 40 % of its length. A third of small towns have one
-industrial block. A block holds one of:
+Each city has an industrial district: a sector of its edge, where blocks are
+three times larger. A third of small towns have one too. A block holds one
+of:
 
 | Plant | What stands there |
 |-------|-------------------|
-| Factory | One great hall under a saw-tooth roof, one to three banded chimneys with smoke, loading doors, storage tanks |
-| Warehouses | One to four sheds with dock doors and lorries |
+| Factory | One great hall that takes the shape of its block, under a saw-tooth roof, with one to three banded chimneys and loading doors |
+| Warehouses | Rows of sheds with dock doors and lorries, a small office |
 | Tank farm | Storage tanks and silos, a small office |
 | Container yard | Rows of container stacks up to four high, a small office |
 
@@ -73,24 +99,27 @@ A city is a town at another scale (`_make_city()` in `world_gen.gd`). It uses
 the same streets, sidewalks, furniture, traffic and walkers; what changes is
 the size and the buildings.
 
-![An avenue in the city core](city-avenue.jpg)
+![An avenue, with the arch at its end](city-avenue.jpg)
+
+![The great place, from above an avenue](place.jpg)
+
+![A side street](streets.jpg)
 
 | | Town | City |
 |---|------|------|
-| Grid | 3-4 by 2-4 blocks | 14-19 by 22-32 blocks |
-| Size | up to 250 m | 1.2 to 1.85 km |
-| Blocks | about 46 m by 40 m | about 78 m by 46 m, each column and row different |
+| Size | about 200 m | 1.1 to 1.8 km |
+| Blocks | about 10 | 160 to 200 |
+| Places | one, with a fountain | one or two, with an arch and a column |
 | Cell | one per 640 m cell | one candidate per 4480 m cell, 40 % chance |
-| Buildings | 2 to 5 floors | 3 to about 60 floors |
+| Buildings | 2 to 4 floors | 4 to about 60 floors |
 
-- **Two clusters of towers**: a large one south of the park and a smaller one
-  near the southern end. Height falls off with the distance to them, down to
-  3-6 floors at the edges.
-- **Towers** (more than 8 floors) step back once or twice as they rise, have
-  ribbons of glass on every side, a glazed lobby, and sometimes a spire. In
-  the core, blocks have fewer, wider lots and no courtyard.
-- **A large park**: three blocks wide, running over about 30 % of the city's
-  length. Its blocks are lawns with trees; one in four has a fountain.
+- **Towers** stand around the second place (a business district), with
+  some height around the great place too; elsewhere buildings have 4 to 7
+  floors, most under a zinc roof. Towers (10 floors and more) step back once
+  or twice as they rise, have ribbons of glass on every side, a glazed lobby,
+  and sometimes a spire.
+- **A large park** takes one whole piece of the plan near the great place,
+  and a few blocks elsewhere are squares with trees and a fountain.
 - **Mountains make room**: a city is too large to wait for a naturally flat
   site, so mountain ranges fade out within 440 m of one (`mountain_mask()`).
   The city sits at the average height of the land around it; low parts are
@@ -100,13 +129,14 @@ the size and the buildings.
 With the default seed there is one city per 66 km² on average; the nearest is
 about 2.3 km from the world origin, and the game starts on one of its avenues.
 
-Blocks are created the first time something needs them (`get_block()`), since
-a city has several hundred and most are never visited. Only the blocks around
-the player have moving cars (2 by 3 blocks each way) and walkers (1 by 2).
+The plan of a city (outline, streets, blocks) is made at once, in about 15 ms.
+The buildings of a block are made the first time something needs them
+(`buildings_of()`). Only the blocks around the player have moving cars
+(within 190 m) and walkers (within 90 m).
 
 Measured in the city with the default view distance, in desktop mode: about
-100 000 triangles and 200 to 260 draw calls per frame at street level, twice
-that from high above the centre. That is untested on
+140 000 triangles and 270 draw calls per frame on an avenue, 200 000 and 400
+from high above the great place. That is untested on
 the Quest 2; if it is too much, lower `view_radius` first.
 
 ## Country roads
@@ -134,57 +164,38 @@ With the default seed: about 0.25 km of road per km², steepest grade 19 %.
 A few isolated towns have no road. Villages are not connected yet, and there
 is no traffic on country roads.
 
-## Layout
-
-```
- road ─────────────────────────────────────────────
-      ┌─sidewalk──────────────┐   ┌───────────────
-      │ ┌────┬─────┬───┬────┐ │   │
-      │ │    │     │   │    │ │ r │   3 or 4 blocks along x
-      │ ├──┐ └─────┴───┘ ┌──┤ │ o │   2 to 4 blocks along z
-      │ │  │  courtyard  │  │ │ a │   blocks 42-50 m by 36-46 m
-      │ ├──┘ ┌────┬────┐ └──┤ │ d │   roads 10 m kerb to kerb
-      │ │    │    │    │    │ │   │   sidewalks 3 m
-      │ └────┴────┴────┴────┘ │   │
-      └───────────────────────┘   └───────────────
- road ─────────────────────────────────────────────
-```
-
-- Streets are aligned with the world axes. A road runs around the whole town.
-- Each block is a closed perimeter block: a row of buildings on its north and
-  south streets, one building closing each end, a courtyard inside.
-- Buildings have 2 to 5 floors (taller near the centre), a zinc roof storey or
-  a flat roof, windows on the street side, and half of them a shop front with
-  an awning.
-- In a town the central block is always a park (lawn, trees, benches, a
-  fountain), and a few other blocks are too.
+## The ground
 
 The whole town sits at one height. The terrain mesh is lowered 35 cm under
 it, so the ground can never show through the road, and the town ends in a low
 step. Around it the land stays flat for 16 m, then returns to its natural
-shape over 70 m.
+shape over 66 m (220 m around a city).
 
 ## What is on a street
 
-Built in `scripts/town.gd`, block side by block side:
+Built in `scripts/town.gd`, one side of a block at a time. A side is built
+as if it ran along the x axis, then turned into place, so the same code
+serves streets at any angle.
 
 | Element | Rule |
 |---------|------|
 | Street lamps | Every 15 m on the kerb, arm over the road |
-| Street trees | Between lamps, on the long sides of 60 % of blocks |
+| Street trees | Between lamps, around 60 % of blocks; a row down the middle of every avenue |
 | Traffic lights | One per block corner, facing the lane that arrives there |
 | Road signs | Pedestrian-crossing squares before crossings, some no-entry discs |
-| Zebra crossings | One across each side's road, at the downstream corner |
-| Centre lines | Dashed, on every road |
+| Zebra crossings | One across each side's street, at the downstream corner |
+| Centre lines | Dashed, on streets; avenues have a planted strip instead |
 | Parked cars | Along every kerb, half of the slots taken, 7 colours |
 | Benches and bins | Against the facades, on some sides |
 | Street name plates | Blue plate on the first building of each row |
+| Monuments | An arch, a column or a fountain on each place |
 
 Traffic lights do not change, and signs carry no text.
 
 All of this is appended to the chunk's props surface, like trees and houses,
 so a street costs no extra draw call. Each piece belongs to the chunk that
-contains its centre. Detail depends on the chunk's level:
+contains its centre; the road surface is the town's outline cut to each
+chunk. Detail depends on the chunk's level:
 
 | Level | Drawn |
 |-------|-------|
@@ -198,9 +209,10 @@ contains its centre. Detail depends on the chunk's level:
 each one loops around a block, and its position is a function of the clock.
 
 - **Cars** drive in the lane next to their block's kerb, with the block on
-  their right. With right-hand traffic that is always the correct lane, every
-  turn is a right turn around the corner, and the paths of cars from
-  different blocks never cross. A block has 0 to 2 cars, at about 25 km/h.
+  their right, following the block's outline whatever its shape. With
+  right-hand traffic that is always the correct lane, every turn is a turn
+  around the block's corner, and the paths of cars from different blocks
+  never cross. A block has 0 to 2 cars, at about 25 km/h.
 - **Walkers** go around their block on the sidewalk, some clockwise and some
   the other way, at slightly different speeds. A block has 1 to 4.
 
@@ -222,14 +234,17 @@ Limits of this first version:
 | To change | Edit |
 |-----------|------|
 | How common towns and cities are | `TOWN_CHANCE`, `CITY_CHANCE` in `world_gen.gd` |
-| City size and block shape | `nx`, `nz` and `bsize` in `_make_city()`. Keep the half width under 925 m, or enlarge `CITY_CELL` |
-| Skyline | The two clusters in `_make_block()`, and `boost` in `_make_building()` |
-| Tower colours | `TOWER_COLORS` in `world_gen.gd` |
+| Size of a town or city | `ax` (and `az`) at the top of `build()` in `town_plan.gd`. Keep a city under 880 m from its centre and a town under 120 m, or enlarge `CITY_CELL` / `VILLAGE_CELL` |
+| Number of avenues | `spokes` in `build()` |
+| Size of blocks | `block_area` in `build()` |
+| How regular the side streets are | The `0.07` (angle) and `0.12` (position) in the cutting loop of `build()`. With 0 every quarter is a perfect grid |
+| Street widths | `AVENUE`, `STREET`, `LANE` in `town_plan.gd`. `LANE` in `town_life.gd` (where cars drive) assumes streets at least 10 m wide |
+| Depth of the rows of buildings, width of lots | `depth`, `lot_min`, `lot_max` in `fill()` in `town_plan.gd` |
+| Building heights, roofs, shops | `dress_building()` in `world_gen.gd` |
+| Where the towers are | `block.core` in `build()` |
+| Wall, shop and tower colours | `TOWN_WALLS`, `SHOP_COLORS`, `TOWER_COLORS` in `world_gen.gd` |
+| Industry | `_fill_plant()` in `town_plan.gd`, `dress_plant()` in `world_gen.gd` |
+| Parked car density | The `0.5` in `_street_side()` in `town.gd` |
+| Traffic and crowd | `block.cars` and `block.walkers` in `build()`; speeds and ranges at the top of `town_life.gd` |
 | How far roads reach | `ROAD_REACH` in `world_gen.gd` |
 | Road width and banks | `ROAD_HALF`, `ROAD_BANK`, `ROAD_SINK` in `world_gen.gd` |
-| Town size | `nx`, `nz` and `bsize` in `_make_town()`. Keep the half width under 125 m, or enlarge `VILLAGE_CELL` |
-| Road and sidewalk width | `ROAD_WIDTH`, `SIDEWALK` in `world_gen.gd`. `LANE` in `town_life.gd` assumes a 2 m parking lane and 3 m lanes |
-| Building heights | `_make_building()` in `world_gen.gd` |
-| Wall and shop colours | `TOWN_WALLS`, `SHOP_COLORS` in `world_gen.gd` |
-| Parked car density | The `0.5` in `_street_side()` in `town.gd` |
-| Traffic and crowd | `block.cars` and `block.walkers` in `_make_block()`; speeds and limits at the top of `town_life.gd` |
