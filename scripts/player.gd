@@ -7,12 +7,14 @@ extends XROrigin3D
 ##   right stick ←/→ ... snap turn
 ##   A button .......... toggle flying
 ##   right stick ↑/↓ ... up / down while flying
+##   B, X or Y ......... show / hide the map (on the left hand)
 ##
 ## On a computer (no headset; handy for testing on a Mac):
 ##   click ............. capture the mouse, Esc releases it
 ##   W A S D ........... move (physical keys, so Z Q S D on AZERTY)
 ##   Shift ............. run
 ##   F ................. toggle flying, E / Q (A on AZERTY) = up / down
+##   M ................. show / hide the map
 ##
 ## There is no physics engine involved: the ground height comes straight
 ## from the world generator, which is cheaper and can never fall through.
@@ -33,6 +35,11 @@ var terrain: Terrain
 var xr_active := false
 var camera: Camera3D
 var flying := false
+## Set by interiors.gd while the player is inside a building: the floor
+## plan then decides where the walls are, instead of the world generator.
+var indoor = null
+## The map panel (map.gd), once attached.
+var map_panel: Node3D
 
 var _left: XRController3D
 var _right: XRController3D
@@ -41,6 +48,7 @@ var _pitch := 0.0
 var _fall_speed := 0.0
 var _grounded_once := false
 var _fly_key_down := false
+var _map_key_down := false
 var _tree_cell := Vector2i(2147483647, 2147483647)
 var _near_trees: Array[WorldGen.TreeSpot] = []
 var _stone_cell := Vector2i(2147483647, 2147483647)
@@ -57,6 +65,7 @@ func setup(p_gen: WorldGen, p_terrain: Terrain, p_xr_active: bool) -> void:
 		_left = _make_controller("left_hand")
 		_right = _make_controller("right_hand")
 		_right.button_pressed.connect(_on_right_button)
+		_left.button_pressed.connect(_on_left_button)
 	else:
 		camera = Camera3D.new()
 		camera.position = Vector3(0.0, EYE_HEIGHT, 0.0)
@@ -87,6 +96,53 @@ func _make_controller(tracker_name: String) -> XRController3D:
 func _on_right_button(button: String) -> void:
 	if button == "ax_button":
 		_toggle_fly()
+	elif button == "by_button":
+		toggle_map()
+
+
+func _on_left_button(button: String) -> void:
+	if button == "by_button" or button == "ax_button":
+		toggle_map()
+
+
+## Gives the player a map: on the left hand in the headset, in front of the
+## camera on a computer.
+func attach_map(map: Node3D) -> void:
+	map_panel = map
+	if xr_active:
+		_left.add_child(map)
+		# held like a phone: above the hand, tilted toward the face
+		map.position = Vector3(0.0, 0.10, -0.06)
+		map.rotation_degrees = Vector3(-40.0, 0.0, 0.0)
+	else:
+		camera.add_child(map)
+		map.position = Vector3(0.0, -0.02, -0.42)
+
+
+func toggle_map() -> void:
+	if map_panel != null:
+		map_panel.visible = not map_panel.visible
+
+
+## Horizontal direction the player looks in.
+func heading() -> Vector2:
+	var view := camera.global_transform.basis
+	var f := Vector2(-view.z.x, -view.z.z)
+	if f.length() < 0.001:
+		return Vector2(0.0, -1.0)
+	return f.normalized()
+
+
+## Moves the player so the head is over `target` (scene coordinates, y =
+## floor height), looking toward `facing`.
+func teleport(target: Vector3, facing: Vector2) -> void:
+	var now := heading()
+	_turn(Vector3(now.x, 0.0, now.y).signed_angle_to(Vector3(facing.x, 0.0, facing.y), Vector3.UP))
+	var head := camera.global_position
+	position += Vector3(target.x - head.x, 0.0, target.z - head.z)
+	position.y = target.y
+	_fall_speed = 0.0
+	_grounded_once = true
 
 
 func _toggle_fly() -> void:
@@ -175,6 +231,10 @@ func step(delta: float) -> void:
 		if fly_key and not _fly_key_down:
 			_toggle_fly()
 		_fly_key_down = fly_key
+		var map_key := Input.is_physical_key_pressed(KEY_M)
+		if map_key and not _map_key_down:
+			toggle_map()
+		_map_key_down = map_key
 
 	var speed := WALK_SPEED
 	if flying:
@@ -192,6 +252,18 @@ func step(delta: float) -> void:
 	forward = forward.normalized()
 	right = right.normalized()
 	var shift := (forward * move.y + right * move.x) * speed * delta
+
+	if indoor != null:
+		# inside a building: a flat floor, and walls from the floor plan
+		flying = false
+		if not running:
+			shift *= 0.75
+		position += Vector3(shift.x, 0.0, shift.z)
+		var wanted: Vector2 = indoor.local_position()
+		var allowed: Vector2 = indoor.collide(wanted, BODY_RADIUS)
+		position += Vector3(allowed.x - wanted.x, 0.0, allowed.y - wanted.y)
+		position.y = indoor.global_position.y
+		return
 
 	var before := world_position()
 	var after := before + Vector2(shift.x, shift.z)

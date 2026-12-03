@@ -170,6 +170,17 @@ class RoadBits:
 	var pb := PackedVector2Array()
 
 
+## A door the player can walk through, and what is behind it.
+class Entrance:
+	var point: Vector2        # absolute x/z of the door, on the facade
+	var out: Vector2          # unit vector pointing out of the building
+	var levels: int           # number of floors
+	var tower: bool
+	var shop: bool            # ground floor is a shop
+	var seed_x: int           # identifies the building, for its floor plans
+	var seed_z: int
+
+
 class TreeSpot:
 	var x: float
 	var y: float
@@ -712,6 +723,81 @@ func _make_building(bi: int, bj: int, salt: int, tall: int, in_city: bool, core:
 	return b
 
 
+# -------------------------------------------------------------- entrances
+
+## Where a building's street door is. town.gd draws the door at the same
+## place, so keep the two in step. Returns [point, outward direction].
+func door_of(b: Building) -> Array:
+	var n := Vector2(0.0, -1.0)
+	var facade_w := b.size.x
+	var reach := b.size.z * 0.5
+	if b.tower:
+		# towers have their lobby on the north or south street
+		if b.facing != 0:
+			n = Vector2(0.0, 1.0)
+		return [b.pos + n * reach, n]
+	if b.facing == 1:
+		n = Vector2(0.0, 1.0)
+	elif b.facing == 2:
+		n = Vector2(-1.0, 0.0)
+		facade_w = b.size.z
+		reach = b.size.x * 0.5
+	elif b.facing == 3:
+		n = Vector2(1.0, 0.0)
+		facade_w = b.size.z
+		reach = b.size.x * 0.5
+	var along := Vector2(-n.y, n.x)
+	var offset := facade_w * 0.5 - 1.3
+	if not b.shop:
+		var bays := maxi(1, int(facade_w / 2.8))
+		offset = -facade_w * 0.5 + 0.5 * facade_w / bays
+	return [b.pos + n * reach + along * offset, n]
+
+
+## The door the player is standing at, if any: a building of a town or
+## city, or a village house.
+func entrance_near(x: float, z: float) -> Entrance:
+	var p := Vector2(x, z)
+	var town := town_at(x, z)
+	if town != null:
+		var block := block_at(x, z, town)
+		if block == null:
+			return null
+		for b in block.buildings:
+			var door := door_of(b)
+			var point: Vector2 = door[0]
+			var n: Vector2 = door[1]
+			if p.distance_to(point + n * 0.45) < 0.75:
+				var e := Entrance.new()
+				e.point = point
+				e.out = n
+				e.levels = b.floors
+				e.tower = b.tower
+				e.shop = b.shop
+				e.seed_x = roundi(b.pos.x)
+				e.seed_z = roundi(b.pos.y)
+				return e
+		return null
+	var village := village_at(x, z)
+	if village != null:
+		for house in village.houses:
+			if house.tower:
+				continue
+			var n := Vector2(sin(house.yaw), cos(house.yaw))
+			var point := house.pos + n * (house.size.z * 0.5)
+			if p.distance_to(point + n * 0.45) < 0.75:
+				var e := Entrance.new()
+				e.point = point
+				e.out = n
+				e.levels = 1
+				e.tower = false
+				e.shop = false
+				e.seed_x = roundi(house.pos.x)
+				e.seed_z = roundi(house.pos.y)
+				return e
+	return null
+
+
 # ------------------------------------------------------------------ roads
 #
 # Country roads link towns and cities. Two settlements are joined when they
@@ -720,7 +806,7 @@ func _make_building(bi: int, bj: int, salt: int, tall: int, in_city: bool, core:
 # neighbours and roads do not cross.
 
 ## Every town and city whose centre is within `radius` of p.
-func _settlements_near(p: Vector2, radius: float) -> Array[Town]:
+func settlements_near(p: Vector2, radius: float) -> Array[Town]:
 	var out: Array[Town] = []
 	var r := int(ceil(radius / VILLAGE_CELL))
 	var c := Vector2i(floori(p.x / VILLAGE_CELL), floori(p.y / VILLAGE_CELL))
@@ -750,7 +836,7 @@ func roads_from(t: Town) -> Array[Road]:
 	_village_mutex.unlock()
 
 	var result: Array[Road] = []
-	var near := _settlements_near(t.pos, ROAD_REACH)
+	var near := settlements_near(t.pos, ROAD_REACH)
 	for other in near:
 		if other == t:
 			continue
@@ -884,7 +970,7 @@ func _make_road_bits(cell: Vector2i) -> RoadBits:
 	var mid := Vector2(cell.x + 0.5, cell.y + 0.5) * VILLAGE_CELL
 	var bits := RoadBits.new()
 	var seen := {}
-	for town in _settlements_near(mid, ROAD_REACH + VILLAGE_CELL):
+	for town in settlements_near(mid, ROAD_REACH + VILLAGE_CELL):
 		for road in roads_from(town):
 			if seen.has(road):
 				continue
