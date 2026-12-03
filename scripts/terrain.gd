@@ -361,6 +361,11 @@ func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 	if town != null:
 		_town_builder.add_chunk(pb, town, Vector2(ox, oz), size, lod)
 
+	# country roads (indexed by the same cells as villages)
+	var road_bits := gen.road_bits(ox + size * 0.5, oz + size * 0.5)
+	if road_bits != null:
+		_town_builder.add_roads(pb, road_bits, Vector2(ox, oz), size, lod)
+
 	return {
 		"key": key,
 		"lod": lod,
