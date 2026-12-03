@@ -5,7 +5,7 @@ extends XROrigin3D
 ##   left stick ........ walk (relative to where you look)
 ##   left trigger ...... run
 ##   right stick ←/→ ... snap turn
-##   A button .......... toggle flying
+##   A button .......... toggle flying; you fly where you look
 ##   right stick ↑/↓ ... up / down while flying
 ##   B, X or Y ......... show / hide the map (on the left hand)
 ##
@@ -13,8 +13,9 @@ extends XROrigin3D
 ##   click ............. capture the mouse, Esc releases it
 ##   W A S D ........... move (physical keys, so Z Q S D on AZERTY)
 ##   Shift ............. run
-##   F ................. toggle flying, E / Q (A on AZERTY) = up / down
-##   M ................. show / hide the map
+##   F ................. toggle flying; you fly where you look
+##   Space / C ......... up / down while flying (also E / Q, A on AZERTY)
+##   M or Tab .......... show / hide the map
 ##
 ## There is no physics engine involved: the ground height comes straight
 ## from the world generator, which is cheaper and can never fall through.
@@ -223,15 +224,17 @@ func step(delta: float) -> void:
 		if move.length() > 1.0:
 			move = move.normalized()
 		running = Input.is_physical_key_pressed(KEY_SHIFT)
-		if Input.is_physical_key_pressed(KEY_E):
+		if Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_SPACE):
 			vertical += 1.0
-		if Input.is_physical_key_pressed(KEY_Q):
+		if Input.is_physical_key_pressed(KEY_Q) or Input.is_physical_key_pressed(KEY_C):
 			vertical -= 1.0
 		var fly_key := Input.is_physical_key_pressed(KEY_F)
 		if fly_key and not _fly_key_down:
 			_toggle_fly()
 		_fly_key_down = fly_key
-		var map_key := Input.is_physical_key_pressed(KEY_M)
+		# M by the letter printed on the key: on an AZERTY keyboard it is
+		# not where a QWERTY keyboard has it. Tab works on every layout.
+		var map_key := Input.is_key_label_pressed(KEY_M) or Input.is_physical_key_pressed(KEY_TAB)
 		if map_key and not _map_key_down:
 			toggle_map()
 		_map_key_down = map_key
@@ -252,6 +255,12 @@ func step(delta: float) -> void:
 	forward = forward.normalized()
 	right = right.normalized()
 	var shift := (forward * move.y + right * move.x) * speed * delta
+	if flying:
+		# Flying goes where you look: look down and move forward to descend.
+		# Without this, once a mountain had pushed you up there was no easy
+		# way back down.
+		var look := -view.z.normalized()
+		shift = (look * move.y + right * move.x) * speed * delta
 
 	if indoor != null:
 		# inside a building: a flat floor, and walls from the floor plan
@@ -278,7 +287,7 @@ func step(delta: float) -> void:
 		position.y = ground
 		_grounded_once = true
 	elif flying:
-		position.y = maxf(ground, position.y + vertical * speed * 0.6 * delta)
+		position.y = maxf(ground, position.y + shift.y + vertical * speed * 0.6 * delta)
 	elif position.y > ground + 0.4:
 		_fall_speed = minf(_fall_speed + 25.0 * delta, 60.0)
 		position.y = maxf(ground, position.y - _fall_speed * delta)

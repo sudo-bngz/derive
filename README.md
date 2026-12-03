@@ -23,8 +23,9 @@ Quest 2 are unverified.
 1. Install Godot 4.7 (standard build, not .NET).
 2. Import this folder (`project.godot`) and press Play.
 3. Without a headset the game starts in desktop mode: click to capture the
-   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly,
-   `M` for the map.
+   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly
+   (you fly where you look; `Space` / `C` go up / down), `M` or `Tab` for the
+   map.
 
 To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 

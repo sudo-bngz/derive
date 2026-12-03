@@ -84,7 +84,7 @@ coordinates are written underneath.
 | | Show / hide the map |
 |---|---|
 | Headset | B on the right controller, or X / Y on the left. The map sits above your left hand, like a phone |
-| Computer | `M` |
+| Computer | `M` (the key printed M on your keyboard) or `Tab` |
 
 The picture is drawn from the world generator on a background thread (about
 a second) and drawn again when you are more than 900 m from its centre.
