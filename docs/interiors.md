@@ -18,6 +18,7 @@ until you ride its elevator.
 | Low building with a shop front | A shop on the ground floor, flats above |
 | Tower | Offices: desks, meeting rooms, break rooms, storage |
 | About a third of towers | A shopping mall on the first three floors, offices above |
+| Factory hall, warehouse | A shop floor with machines and a conveyor, storage, an office, a break room |
 | Village house | One small flat |
 
 ![A kitchen in a flat](interior-flat.jpg)

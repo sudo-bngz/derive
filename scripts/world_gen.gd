@@ -22,11 +22,11 @@ const SIDEWALK := 3.0
 const CURB := 0.15
 const TOWN_SINK := 0.35         # the terrain is lowered this much under a town
 const TOWN_FLAT := 16.0         # flat margin around a town, then...
-const TOWN_BLEND := 70.0        # ...distance over which the land returns to natural
+const TOWN_BLEND := 66.0        # ...distance over which the land returns to natural
 
-## Cities: one candidate per city cell (6 x 6 village cells).
-const CITY_CELL := 3840.0
-const CITY_CHANCE := 0.3
+## Cities: one candidate per city cell (7 x 7 village cells).
+const CITY_CELL := 4480.0
+const CITY_CHANCE := 0.4
 const CITY_BLEND := 220.0
 const CITY_CLEARING := 440.0    # mountains fade out this close to a city
 
@@ -72,6 +72,24 @@ const TOWN_WALLS := [
 	Color(0.87, 0.83, 0.74), Color(0.80, 0.77, 0.70), Color(0.90, 0.88, 0.82),
 	Color(0.83, 0.74, 0.60), Color(0.74, 0.70, 0.66), Color(0.72, 0.50, 0.40),
 ]
+## What a Building is.
+const KIND_PLAIN := 0           # a house, a block of flats or a tower
+const KIND_FACTORY := 1
+const KIND_WAREHOUSE := 2
+const KIND_TANK := 3
+const KIND_SILOS := 4
+const KIND_CONTAINERS := 5
+
+## What an industrial block holds.
+const PLANT_FACTORY := 0
+const PLANT_WAREHOUSES := 1
+const PLANT_TANKS := 2
+const PLANT_YARD := 3
+
+const PLANT_COLORS := [
+	Color(0.55, 0.58, 0.60), Color(0.40, 0.48, 0.56), Color(0.62, 0.42, 0.34),
+	Color(0.44, 0.52, 0.44), Color(0.66, 0.64, 0.58), Color(0.36, 0.38, 0.42),
+]
 const TOWER_COLORS := [
 	Color(0.42, 0.50, 0.58), Color(0.30, 0.36, 0.42), Color(0.62, 0.58, 0.52),
 	Color(0.52, 0.42, 0.34), Color(0.70, 0.72, 0.74), Color(0.24, 0.34, 0.38),
@@ -106,8 +124,11 @@ class Village:
 
 
 class Building:
-	var pos: Vector2          # absolute x/z of the centre
-	var size: Vector3         # x extent, height, z extent (axis-aligned)
+	var pos: Vector2          # centre, in the town's grid coordinates
+	var size: Vector3         # x extent, height, z extent (along the grid)
+	var kind: int = 0         # KIND_PLAIN, or a piece of an industrial plant
+	var door: bool = true     # can be entered from the street
+	var chimneys: int = 0     # factories
 	var facing: int           # street side: 0 north (-z), 1 south, 2 west (-x), 3 east
 	var floors: int
 	var wall_color: Color
@@ -126,8 +147,10 @@ class Block:
 	var iz: int
 	var core: float = 0.0     # 0 = low-rise, 1 = the heart of a city
 	var fountain: bool = true # parks only
-	var center: Vector2       # absolute x/z
+	var center: Vector2       # in the town's grid coordinates
 	var half: Vector2         # half extents, sidewalks included
+	var industrial: bool = false
+	var plant: int = 0        # PLANT_*: what an industrial block holds
 	var park: bool
 	var trees: bool           # street trees along the long sides
 	var cars: int             # cars driving around this block
@@ -142,7 +165,16 @@ class Town:
 	var half: Vector2         # half extents of the street grid
 	var nx: int               # blocks along x
 	var nz: int               # blocks along z
-	var block_size: Vector2
+	var xs := PackedFloat32Array()   # where road i starts, from the west edge (nx + 1 values)
+	var zs := PackedFloat32Array()   # where road j starts, from the north edge (nz + 1 values)
+	var ca: float = 1.0       # cosine and sine of the town's angle
+	var sa: float = 0.0
+	var warp_amp := Vector2.ZERO     # metres of bend: broad curves, small wobbles
+	var warp_len := Vector2.ONE      # their wavelengths
+	var warp_edge: float = 1.0       # the bend fades over this distance from the edge
+	var warp_offset := Vector2.ZERO
+	var industry_from := Vector2i(-1, -1)   # block range of the industrial district
+	var industry_to := Vector2i(-2, -2)
 	var city: bool = false
 	var blend: float          # distance over which the land returns to natural
 	var key: Vector3i         # (0 town / 1 city, cell x, cell z)
@@ -177,6 +209,7 @@ class Entrance:
 	var levels: int           # number of floors
 	var tower: bool
 	var shop: bool            # ground floor is a shop
+	var factory: bool = false # a factory hall or a warehouse
 	var seed_x: int           # identifies the building, for its floor plans
 	var seed_z: int
 
@@ -211,6 +244,7 @@ var _n_detail: FastNoiseLite
 var _n_mount: FastNoiseLite
 var _n_ridge: FastNoiseLite
 var _n_moist: FastNoiseLite
+var _n_warp: FastNoiseLite
 
 var _villages := {}
 var _towns := {}
@@ -228,6 +262,7 @@ func _init(p_seed: int) -> void:
 	_n_mount = _noise(4, 1.0 / 2600.0, 2)
 	_n_ridge = _noise(5, 1.0 / 620.0, 4)
 	_n_moist = _noise(6, 1.0 / 900.0, 3)
+	_n_warp = _noise(7, 1.0, 1)
 
 
 func _noise(salt: int, frequency: float, octaves: int) -> FastNoiseLite:
@@ -442,8 +477,17 @@ func _make_village(cx: int, cz: int) -> Village:
 # ------------------------------------------------------------------ towns
 #
 # Two sizes share the Town class. Small towns live one per village cell
-# (640 m). Cities live one per city cell (3840 m, 6 x 6 village cells) and
+# (640 m). Cities live one per city cell (4480 m, 7 x 7 village cells) and
 # push small towns and villages out of their surroundings.
+#
+# A town is laid out on a grid, in its own "grid coordinates": metres from
+# the town centre, x along its avenues and y (called z in the code) along
+# its streets. Columns and rows have different widths. The grid is then
+# turned by the town's angle and bent by a smooth warp, so no two streets
+# are parallel and none is straight: town_to_world() and town_to_grid() go
+# from one space to the other. Everything about a town (blocks, buildings,
+# doors, cars) is described in grid coordinates and bent on the way out.
+# The warp fades to nothing at the town's edge, which stays a rectangle.
 
 ## Hash for other scripts that decorate the world (same as the private one).
 func rand_at(x: int, z: int, salt: int) -> float:
@@ -492,25 +536,83 @@ func _near_city(p: Vector2) -> bool:
 	return c != null and town_distance(p.x, p.y, c) < TOWN_FLAT + c.blend + VILLAGE_CELL * 0.75
 
 
-## Distance to the town's street grid: negative inside, positive outside.
+# ---- grid space and world space
+
+## Turns a vector from the town's grid axes to world axes.
+func town_turn(t: Town, v: Vector2) -> Vector2:
+	return Vector2(v.x * t.ca - v.y * t.sa, v.x * t.sa + v.y * t.ca)
+
+
+func _unturn(t: Town, v: Vector2) -> Vector2:
+	return Vector2(v.x * t.ca + v.y * t.sa, -v.x * t.sa + v.y * t.ca)
+
+
+## Distance to the town's edge: negative inside, positive outside.
 func town_distance(x: float, z: float, t: Town) -> float:
-	return maxf(absf(x - t.pos.x) - t.half.x, absf(z - t.pos.y) - t.half.y)
+	var r := _unturn(t, Vector2(x, z) - t.pos)
+	return maxf(absf(r.x) - t.half.x, absf(r.y) - t.half.y)
 
 
-## The block (sidewalks included) containing this position, or null when it
-## is on a road or outside the town.
+## How far the warp moves grid point g.
+func _warp(t: Town, g: Vector2) -> Vector2:
+	var inside := minf(t.half.x - absf(g.x), t.half.y - absf(g.y))
+	if inside <= 0.0:
+		return Vector2.ZERO
+	var a := g / t.warp_len.x + t.warp_offset
+	var b := g / t.warp_len.y - t.warp_offset
+	var d := Vector2(
+			_n_warp.get_noise_2d(a.x, a.y) * t.warp_amp.x + _n_warp.get_noise_2d(b.x + 37.0, b.y) * t.warp_amp.y,
+			_n_warp.get_noise_2d(a.x + 91.0, a.y - 53.0) * t.warp_amp.x + _n_warp.get_noise_2d(b.x, b.y + 71.0) * t.warp_amp.y)
+	return d * smoothstep(0.0, t.warp_edge, inside)
+
+
+## Grid coordinates to absolute world x/z.
+func town_to_world(t: Town, g: Vector2) -> Vector2:
+	return t.pos + town_turn(t, g + _warp(t, g))
+
+
+## Absolute world x/z to grid coordinates (the inverse of town_to_world,
+## found by successive approximation: the warp is gentle, so it converges).
+func town_to_grid(t: Town, p: Vector2) -> Vector2:
+	var r := _unturn(t, p - t.pos)
+	if absf(r.x) >= t.half.x or absf(r.y) >= t.half.y:
+		return r
+	var g := r
+	for k in 10:
+		g = r - _warp(t, g)
+	return g
+
+
+## Index of the column (or row) containing offset u, measured from the
+## town's west (or north) edge: -1 before the first, n after the last block.
+func _axis(starts: PackedFloat32Array, n: int, u: float) -> int:
+	if u < 0.0:
+		return -1
+	for i in range(1, n + 1):
+		if u < starts[i]:
+			return i - 1
+	return n
+
+
+## Column and row of grid point g; see _axis for values off the grid.
+func town_cell(t: Town, g: Vector2) -> Vector2i:
+	return Vector2i(_axis(t.xs, t.nx, g.x + t.half.x), _axis(t.zs, t.nz, g.y + t.half.y))
+
+
+## The block (sidewalks included) at grid point g, or null on a road.
+func block_at_grid(t: Town, g: Vector2) -> Block:
+	var c := town_cell(t, g)
+	if c.x < 0 or c.y < 0 or c.x >= t.nx or c.y >= t.nz:
+		return null
+	if g.x + t.half.x - t.xs[c.x] < ROAD_WIDTH or g.y + t.half.y - t.zs[c.y] < ROAD_WIDTH:
+		return null
+	return get_block(t, c.x, c.y)
+
+
+## The block containing this world position, or null when it is on a road
+## or outside the town.
 func block_at(x: float, z: float, t: Town) -> Block:
-	var px := x - (t.pos.x - t.half.x)
-	var pz := z - (t.pos.y - t.half.y)
-	var period_x := t.block_size.x + ROAD_WIDTH
-	var period_z := t.block_size.y + ROAD_WIDTH
-	var i := floori(px / period_x)
-	var j := floori(pz / period_z)
-	if i < 0 or j < 0 or i >= t.nx or j >= t.nz:
-		return null
-	if px - i * period_x < ROAD_WIDTH or pz - j * period_z < ROAD_WIDTH:
-		return null
-	return get_block(t, i, j)
+	return block_at_grid(t, town_to_grid(t, Vector2(x, z)))
 
 
 ## Block (i, j) of a town. Blocks are made the first time they are needed:
@@ -542,23 +644,73 @@ func _town_ground(h: float, x: float, z: float, t: Town, for_mesh: bool) -> floa
 	return ground - TOWN_SINK * (1.0 - smoothstep(6.0, 10.0, d))
 
 
+# ---- laying out a town
+
+## Fills the column and row positions of a town from block sizes, and its
+## half extents. `wide` columns (cities' industrial strip) are 1.6 times
+## wider. Sizes are scaled down if the town would exceed `limit` across.
+func _lay_out(t: Town, cx: int, cz: int, base: Vector2, vary: Vector2, wide_from: int, wide_to: int, limit: float) -> void:
+	var widths := PackedFloat32Array()
+	var depths := PackedFloat32Array()
+	var total_w := ROAD_WIDTH
+	var total_d := ROAD_WIDTH
+	for i in t.nx:
+		var w := base.x * lerpf(1.0 - vary.x, 1.0 + vary.x, _rand(cx * 97 + i, cz, 60))
+		if i >= wide_from and i <= wide_to:
+			w = base.x * 1.6
+		widths.append(w)
+		total_w += w + ROAD_WIDTH
+	for j in t.nz:
+		var d := base.y * lerpf(1.0 - vary.y, 1.0 + vary.y, _rand(cx, cz * 97 + j, 61))
+		depths.append(d)
+		total_d += d + ROAD_WIDTH
+	var shrink_w := minf(1.0, (limit - (t.nx + 1) * ROAD_WIDTH) / (total_w - (t.nx + 1) * ROAD_WIDTH))
+	var shrink_d := minf(1.0, (limit - (t.nz + 1) * ROAD_WIDTH) / (total_d - (t.nz + 1) * ROAD_WIDTH))
+	var u := 0.0
+	for i in t.nx:
+		t.xs.append(u)
+		u += ROAD_WIDTH + widths[i] * shrink_w
+	t.xs.append(u)
+	var v := 0.0
+	for j in t.nz:
+		t.zs.append(v)
+		v += ROAD_WIDTH + depths[j] * shrink_d
+	t.zs.append(v)
+	t.half = Vector2(u + ROAD_WIDTH, v + ROAD_WIDTH) * 0.5
+
+
 func _make_town(cx: int, cz: int) -> Town:
 	if _rand(cx, cz, 40) > TOWN_CHANCE:
 		return null
 	if _near_city(Vector2((cx + 0.5) * VILLAGE_CELL, (cz + 0.5) * VILLAGE_CELL)):
 		return null
-	# Centre in the middle 30 % of the cell: the largest town (125 m half
-	# width) plus its 86 m of flattened surroundings fits in the 224 m margin.
-	var px := (cx + 0.35 + 0.30 * _rand(cx, cz, 41)) * VILLAGE_CELL
-	var pz := (cz + 0.35 + 0.30 * _rand(cx, cz, 42)) * VILLAGE_CELL
+	# Centre in the middle 20 % of the cell: the largest town at any angle
+	# (171 m from centre to corner) plus its 82 m of flattened surroundings
+	# fits in the 256 m margin.
+	var px := (cx + 0.40 + 0.20 * _rand(cx, cz, 41)) * VILLAGE_CELL
+	var pz := (cz + 0.40 + 0.20 * _rand(cx, cz, 42)) * VILLAGE_CELL
 	if mountain_mask(px, pz) > 0.2:
 		return null
-	var nx := 3 + int(_rand(cx, cz, 43) * 2.0)
-	var nz := 2 + int(_rand(cx, cz, 44) * 3.0)
-	var bsize := Vector2(lerpf(42.0, 50.0, _rand(cx, cz, 45)), lerpf(36.0, 46.0, _rand(cx, cz, 46)))
-	var half := Vector2(
-			nx * bsize.x + (nx + 1) * ROAD_WIDTH,
-			nz * bsize.y + (nz + 1) * ROAD_WIDTH) * 0.5
+
+	var t := Town.new()
+	t.key = Vector3i(0, cx, cz)
+	t.id_base = Vector2i(cx * 8, cz * 8)
+	t.pos = Vector2(px, pz)
+	t.nx = 3 + int(_rand(cx, cz, 43) * 2.0)
+	t.nz = 2 + int(_rand(cx, cz, 44) * 3.0)
+	t.blend = TOWN_BLEND
+	var angle := _rand(cx, cz, 47) * TAU
+	t.ca = cos(angle)
+	t.sa = sin(angle)
+	_lay_out(t, cx, cz, Vector2(46.0, 40.0), Vector2(0.16, 0.16), -1, -1, 248.0)
+	t.warp_amp = Vector2(lerpf(6.0, 11.0, _rand(cx, cz, 48)), 3.0)
+	t.warp_len = Vector2(240.0, 110.0)
+	t.warp_edge = 45.0
+	t.warp_offset = Vector2(_rand(cx, cz, 49) * 50.0, _rand(cx, cz, 39) * 50.0)
+	if _rand(cx, cz, 38) < 0.35:
+		# a small industrial estate on one corner
+		t.industry_from = Vector2i(0, 0)
+		t.industry_to = Vector2i(0, 0)
 
 	# the site must be dry and not too uneven
 	var lowest := INF
@@ -566,41 +718,55 @@ func _make_town(cx: int, cz: int) -> Town:
 	var total := 0.0
 	for sz in range(-1, 2):
 		for sx in range(-1, 2):
-			var hh := base_height(px + sx * (half.x + TOWN_FLAT), pz + sz * (half.y + TOWN_FLAT))
+			var corner := t.pos + town_turn(t, Vector2(sx * (t.half.x + TOWN_FLAT), sz * (t.half.y + TOWN_FLAT)))
+			var hh := base_height(corner.x, corner.y)
 			lowest = minf(lowest, hh)
 			highest = maxf(highest, hh)
 			total += hh
 	if lowest < 1.5 or highest - lowest > 22.0:
 		return null
-
-	var t := Town.new()
-	t.key = Vector3i(0, cx, cz)
-	t.id_base = Vector2i(cx * 8, cz * 8)
-	t.pos = Vector2(px, pz)
 	t.h = maxf(total / 9.0, 3.0)
-	t.half = half
-	t.nx = nx
-	t.nz = nz
-	t.block_size = bsize
-	t.blend = TOWN_BLEND
 	return t
 
 
-## A city: a street grid one to two kilometres across, with a core of
-## towers, a second cluster downtown and a large park.
+## A city: streets one to two kilometres across, with a core of towers, a
+## second cluster downtown, a large park and an industrial district.
 func _make_city(cx: int, cz: int) -> Town:
 	if _rand(cx, cz, 70) > CITY_CHANCE:
 		return null
-	# Centre in the middle 28 % of the cell: the largest city (925 m half
-	# width) plus the 440 m where mountains fade fits in the 1382 m margin.
-	var px := (cx + 0.36 + 0.28 * _rand(cx, cz, 71)) * CITY_CELL
-	var pz := (cz + 0.36 + 0.28 * _rand(cx, cz, 72)) * CITY_CELL
-	var nx := 14 + int(_rand(cx, cz, 73) * 7.0)
-	var nz := 22 + int(_rand(cx, cz, 74) * 13.0)
-	var bsize := Vector2(80.0, 44.0)
-	var half := Vector2(
-			nx * bsize.x + (nx + 1) * ROAD_WIDTH,
-			nz * bsize.y + (nz + 1) * ROAD_WIDTH) * 0.5
+	# Centre in the middle 20 % of the cell: the largest city at any angle
+	# (1310 m from centre to corner) plus the 440 m where mountains fade
+	# fits in the 1792 m margin.
+	var px := (cx + 0.40 + 0.20 * _rand(cx, cz, 71)) * CITY_CELL
+	var pz := (cz + 0.40 + 0.20 * _rand(cx, cz, 72)) * CITY_CELL
+
+	var t := Town.new()
+	t.city = true
+	t.key = Vector3i(1, cx, cz)
+	t.id_base = Vector2i(cx * 64 + 7001, cz * 64 + 9001)
+	t.pos = Vector2(px, pz)
+	t.nx = 14 + int(_rand(cx, cz, 73) * 6.0)
+	t.nz = 22 + int(_rand(cx, cz, 74) * 11.0)
+	t.blend = CITY_BLEND
+	var angle := _rand(cx, cz, 75) * TAU
+	t.ca = cos(angle)
+	t.sa = sin(angle)
+	t.park_from = Vector2i((t.nx >> 1) - 1, int(t.nz * 0.18))
+	t.park_to = Vector2i((t.nx >> 1) + 1, int(t.nz * 0.48))
+	# the industrial district: three wide columns on the west or east side
+	var span := int(t.nz * 0.4)
+	var first_row := int(_rand(cx, cz, 77) * (t.nz - span))
+	if _rand(cx, cz, 76) < 0.5:
+		t.industry_from = Vector2i(0, first_row)
+		t.industry_to = Vector2i(2, first_row + span - 1)
+	else:
+		t.industry_from = Vector2i(t.nx - 3, first_row)
+		t.industry_to = Vector2i(t.nx - 1, first_row + span - 1)
+	_lay_out(t, cx, cz, Vector2(78.0, 46.0), Vector2(0.30, 0.22), t.industry_from.x, t.industry_to.x, 1850.0)
+	t.warp_amp = Vector2(lerpf(20.0, 32.0, _rand(cx, cz, 78)), 6.0)
+	t.warp_len = Vector2(lerpf(380.0, 520.0, _rand(cx, cz, 79)), 150.0)
+	t.warp_edge = 140.0
+	t.warp_offset = Vector2(_rand(cx, cz, 80) * 50.0, _rand(cx, cz, 81) * 50.0)
 
 	# Street level: the average of the land without mountains (they fade out
 	# around the city, see mountain_mask). Low parts are filled in, so a
@@ -608,21 +774,9 @@ func _make_city(cx: int, cz: int) -> Town:
 	var total := 0.0
 	for sz in range(-2, 3):
 		for sx in range(-2, 3):
-			total += lowland_height(px + sx * half.x * 0.5, pz + sz * half.y * 0.5)
-
-	var t := Town.new()
-	t.city = true
-	t.key = Vector3i(1, cx, cz)
-	t.id_base = Vector2i(cx * 64 + 7001, cz * 64 + 9001)
-	t.pos = Vector2(px, pz)
+			var p := t.pos + town_turn(t, Vector2(sx * t.half.x * 0.5, sz * t.half.y * 0.5))
+			total += lowland_height(p.x, p.y)
 	t.h = maxf(total / 25.0, 4.0)
-	t.half = half
-	t.nx = nx
-	t.nz = nz
-	t.block_size = bsize
-	t.blend = CITY_BLEND
-	t.park_from = Vector2i((nx >> 1) - 1, int(nz * 0.18))
-	t.park_to = Vector2i((nx >> 1) + 1, int(nz * 0.48))
 	return t
 
 
@@ -633,33 +787,43 @@ func _make_block(t: Town, i: int, j: int) -> Block:
 	block.id = t.id_base + Vector2i(i, j)
 	var bi := block.id.x
 	var bj := block.id.y
-	block.half = t.block_size * 0.5
-	block.center = Vector2(
-			t.pos.x - t.half.x + ROAD_WIDTH + block.half.x + i * (t.block_size.x + ROAD_WIDTH),
-			t.pos.y - t.half.y + ROAD_WIDTH + block.half.y + j * (t.block_size.y + ROAD_WIDTH))
+	var x0 := t.xs[i] + ROAD_WIDTH - t.half.x
+	var x1 := t.xs[i + 1] - t.half.x
+	var z0 := t.zs[j] + ROAD_WIDTH - t.half.y
+	var z1 := t.zs[j + 1] - t.half.y
+	block.center = Vector2(x0 + x1, z0 + z1) * 0.5
+	block.half = Vector2(x1 - x0, z1 - z0) * 0.5
 	block.trees = _rand(bi, bj, 51) < 0.6
 	block.phase = _rand(bi, bj, 54)
+	block.industrial = i >= t.industry_from.x and i <= t.industry_to.x and j >= t.industry_from.y and j <= t.industry_to.y
 
 	var tall := 0
 	if t.city:
 		# two clusters of towers: one below the park, one near the south end
-		var rel := (block.center - t.pos) / t.half
+		var rel := block.center / t.half
 		var midtown := Vector2(rel.x * 0.9, rel.y - 0.12).length()
 		var downtown := Vector2(rel.x * 1.2, rel.y - 0.72).length()
 		block.core = maxf(1.0 - smoothstep(0.0, 0.5, midtown), 0.8 * (1.0 - smoothstep(0.0, 0.3, downtown)))
 		var in_park := i >= t.park_from.x and i <= t.park_to.x and j >= t.park_from.y and j <= t.park_to.y
-		block.park = in_park or _rand(bi, bj, 50) < 0.03
+		block.park = in_park or (not block.industrial and _rand(bi, bj, 50) < 0.03)
 		block.fountain = (i + j) % 4 == 0 if in_park else true
 		block.cars = int(_rand(bi, bj, 52) * 2.7)
 		block.walkers = 1 + int(_rand(bi, bj, 53) * (3.0 + 4.0 * block.core))
 	else:
 		var central := i == (t.nx >> 1) and j == (t.nz >> 1)
-		block.park = central or _rand(bi, bj, 50) < 0.08
+		block.park = central or (not block.industrial and _rand(bi, bj, 50) < 0.08)
 		block.fountain = true
 		block.cars = int(_rand(bi, bj, 52) * 2.4)
 		block.walkers = 1 + int(_rand(bi, bj, 53) * 4.0)
 		tall = 1 if absi(i - (t.nx >> 1)) <= 1 and absi(j - (t.nz >> 1)) <= 1 else 0
 	if block.park:
+		block.industrial = false
+		return block
+	if block.industrial:
+		block.core = 0.0
+		block.trees = false
+		block.walkers = 1
+		_make_plant(block, bi, bj)
 		return block
 
 	# Rows of buildings on the north and south streets. In a town the rows
@@ -723,16 +887,100 @@ func _make_building(bi: int, bj: int, salt: int, tall: int, in_city: bool, core:
 	return b
 
 
+## Fills an industrial block: a factory with its chimneys, a row of
+## warehouses, a tank farm or a container yard.
+func _make_plant(block: Block, bi: int, bj: int) -> void:
+	var inner := block.half - Vector2(SIDEWALK + 2.0, SIDEWALK + 2.0)
+	var color: Color = PLANT_COLORS[int(_rand(bi, bj, 601) * PLANT_COLORS.size())]
+	block.plant = int(_rand(bi, bj, 600) * 4.0)
+	if inner.x < 30.0:
+		block.plant = PLANT_FACTORY if block.plant != PLANT_WAREHOUSES else PLANT_WAREHOUSES
+	match block.plant:
+		PLANT_FACTORY:
+			# one great hall on three quarters of the block, tanks beside it
+			var hall := _plant_part(KIND_FACTORY, color)
+			var hall_w := inner.x * 2.0 * (0.74 if inner.x > 30.0 else 1.0)
+			hall.pos = block.center + Vector2(-inner.x + hall_w * 0.5, 0.0)
+			hall.size = Vector3(hall_w, lerpf(13.0, 20.0, _rand(bi, bj, 602)), inner.y * 2.0)
+			hall.chimneys = 1 + int(_rand(bi, bj, 603) * 3.0)
+			hall.door = true
+			block.buildings.append(hall)
+			var room := inner.x * 2.0 - hall_w - 4.0
+			if room > 10.0:
+				var size := minf(room, 14.0)
+				for k in 2:
+					var tank := _plant_part(KIND_TANK, Color(0.86, 0.86, 0.84))
+					tank.pos = block.center + Vector2(inner.x - room * 0.5, (k - 0.5) * (size + 5.0))
+					tank.size = Vector3(size, lerpf(10.0, 22.0, _rand(bi, bj, 604 + k)), size)
+					block.buildings.append(tank)
+		PLANT_WAREHOUSES:
+			var count := clampi(int(inner.x * 2.0 / 38.0), 1, 4)
+			var each := (inner.x * 2.0 - (count - 1) * 7.0) / count
+			for k in count:
+				var shed := _plant_part(KIND_WAREHOUSE, PLANT_COLORS[int(_rand(bi, bj, 610 + k) * PLANT_COLORS.size())])
+				shed.pos = block.center + Vector2(-inner.x + each * 0.5 + k * (each + 7.0), -2.0)
+				shed.size = Vector3(each, lerpf(8.0, 12.0, _rand(bi, bj, 620 + k)), inner.y * 2.0 - 8.0)
+				shed.door = k == 0
+				block.buildings.append(shed)
+		PLANT_TANKS:
+			var office := _plant_part(KIND_PLAIN, Color(0.80, 0.78, 0.72))
+			office.pos = block.center + Vector2(-inner.x + 6.0, -inner.y + 5.0)
+			office.size = Vector3(12.0, 6.6, 10.0)
+			office.floors = 2
+			office.door = true
+			block.buildings.append(office)
+			var size := minf(15.0, inner.y - 3.0)
+			var cols := maxi(1, int((inner.x * 2.0 - 18.0) / (size + 6.0)))
+			for k in cols * 2:
+				var tank := _plant_part(KIND_TANK if k % 3 != 2 else KIND_SILOS, Color(0.88, 0.88, 0.86))
+				tank.pos = block.center + Vector2(-inner.x + 18.0 + size * 0.5 + (k >> 1) * (size + 6.0), ((k & 1) - 0.5) * (size + 4.0))
+				tank.size = Vector3(size, lerpf(9.0, 20.0, _rand(bi, bj, 630 + k)), size)
+				block.buildings.append(tank)
+		_:
+			var office := _plant_part(KIND_PLAIN, Color(0.74, 0.76, 0.78))
+			office.pos = block.center + Vector2(inner.x - 6.0, -inner.y + 5.0)
+			office.size = Vector3(12.0, 6.6, 10.0)
+			office.floors = 2
+			office.door = true
+			block.buildings.append(office)
+			# stacks of containers, in rows
+			var rows := maxi(1, int((inner.y * 2.0 - 4.0) / 9.0))
+			var per_row := maxi(1, int((inner.x * 2.0 - 20.0) / 14.5))
+			for r in rows:
+				for k in per_row:
+					if _rand(bi, bj, 640 + r * 16 + k) < 0.2:
+						continue
+					var stack := _plant_part(KIND_CONTAINERS, color)
+					stack.pos = block.center + Vector2(-inner.x + 7.0 + k * 14.5, -inner.y + 4.5 + r * 9.0)
+					stack.floors = 1 + int(_rand(bi, bj, 660 + r * 16 + k) * 4.0)
+					stack.size = Vector3(12.2, stack.floors * 2.6, 5.0)
+					block.buildings.append(stack)
+
+
+func _plant_part(kind: int, color: Color) -> Building:
+	var b := Building.new()
+	b.kind = kind
+	b.wall_color = color
+	b.facing = 0
+	b.floors = 1
+	b.door = false
+	b.shop = false
+	b.mansard = false
+	b.plate = false
+	return b
+
+
 # -------------------------------------------------------------- entrances
 
-## Where a building's street door is. town.gd draws the door at the same
-## place, so keep the two in step. Returns [point, outward direction].
+## Where a building's street door is, in grid coordinates. town.gd draws
+## the door at the same place, so keep the two in step. Returns
+## [point, outward direction].
 func door_of(b: Building) -> Array:
 	var n := Vector2(0.0, -1.0)
 	var facade_w := b.size.x
 	var reach := b.size.z * 0.5
-	if b.tower:
-		# towers have their lobby on the north or south street
+	if b.tower or b.kind != KIND_PLAIN:
+		# towers and plants have their entrance on the north or south street
 		if b.facing != 0:
 			n = Vector2(0.0, 1.0)
 		return [b.pos + n * reach, n]
@@ -760,22 +1008,27 @@ func entrance_near(x: float, z: float) -> Entrance:
 	var p := Vector2(x, z)
 	var town := town_at(x, z)
 	if town != null:
-		var block := block_at(x, z, town)
+		var g := town_to_grid(town, p)
+		var block := block_at_grid(town, g)
 		if block == null:
 			return null
-		for b in block.buildings:
+		for k in block.buildings.size():
+			var b := block.buildings[k]
+			if not b.door:
+				continue
 			var door := door_of(b)
 			var point: Vector2 = door[0]
 			var n: Vector2 = door[1]
-			if p.distance_to(point + n * 0.45) < 0.75:
+			if g.distance_to(point + n * 0.45) < 0.75:
 				var e := Entrance.new()
-				e.point = point
-				e.out = n
+				e.point = town_to_world(town, point)
+				e.out = (town_to_world(town, point + n) - e.point).normalized()
 				e.levels = b.floors
 				e.tower = b.tower
 				e.shop = b.shop
-				e.seed_x = roundi(b.pos.x)
-				e.seed_z = roundi(b.pos.y)
+				e.factory = b.kind == KIND_FACTORY or b.kind == KIND_WAREHOUSE
+				e.seed_x = block.id.x * 37 + k
+				e.seed_z = block.id.y
 				return e
 		return null
 	var village := village_at(x, z)
@@ -882,20 +1135,19 @@ func _road_between(a: Town, b: Town) -> Road:
 
 
 ## Where a road toward `target` leaves the town: the end of the street that
-## points best at it. Returns [point on the town's edge, outward direction].
+## points best at it. Returns [point on the town's edge, outward direction],
+## in world coordinates. (The warp is zero on the edge.)
 func _town_exit(t: Town, target: Vector2) -> Array:
-	var d := target - t.pos
-	if absf(d.x) - t.half.x > absf(d.y) - t.half.y:
-		var side_x := 1.0 if d.x > 0.0 else -1.0
-		var period_z := t.block_size.y + ROAD_WIDTH
-		var north := t.pos.y - t.half.y
-		var row := clampi(roundi((target.y - north - ROAD_WIDTH * 0.5) / period_z), 0, t.nz)
-		return [Vector2(t.pos.x + side_x * t.half.x, north + ROAD_WIDTH * 0.5 + row * period_z), Vector2(side_x, 0.0)]
-	var side := 1.0 if d.y > 0.0 else -1.0
-	var period := t.block_size.x + ROAD_WIDTH
-	var west := t.pos.x - t.half.x
-	var k := clampi(roundi((target.x - west - ROAD_WIDTH * 0.5) / period), 0, t.nx)
-	return [Vector2(west + ROAD_WIDTH * 0.5 + k * period, t.pos.y + side * t.half.y), Vector2(0.0, side)]
+	var r := _unturn(t, target - t.pos)
+	if absf(r.x) - t.half.x > absf(r.y) - t.half.y:
+		var side_x := 1.0 if r.x > 0.0 else -1.0
+		var row := clampi(_axis(t.zs, t.nz, r.y + t.half.y), 0, t.nz)
+		var street_z := t.zs[row] + ROAD_WIDTH * 0.5 - t.half.y
+		return [t.pos + town_turn(t, Vector2(side_x * t.half.x, street_z)), town_turn(t, Vector2(side_x, 0.0))]
+	var side_z := 1.0 if r.y > 0.0 else -1.0
+	var column := clampi(_axis(t.xs, t.nx, r.x + t.half.x), 0, t.nx)
+	var street_x := t.xs[column] + ROAD_WIDTH * 0.5 - t.half.x
+	return [t.pos + town_turn(t, Vector2(street_x, side_z * t.half.y)), town_turn(t, Vector2(0.0, side_z))]
 
 
 func _make_road(a: Town, b: Town) -> Road:
@@ -1159,10 +1411,9 @@ func find_spawn() -> Array:
 				best_city = c
 				best_city_d = c.pos.length()
 	if best_city != null:
-		var avenue_x := best_city.pos.x - best_city.half.x + ROAD_WIDTH * 0.5
-		avenue_x += (best_city.nx >> 1) * (best_city.block_size.x + ROAD_WIDTH)
-		var start := Vector2(avenue_x, best_city.pos.y + best_city.half.y * 0.42)
-		return [start, Vector2(avenue_x, best_city.pos.y)]
+		var avenue := best_city.xs[best_city.nx >> 1] + ROAD_WIDTH * 0.5 - best_city.half.x
+		var start := town_to_world(best_city, Vector2(avenue, best_city.half.y * 0.42))
+		return [start, town_to_world(best_city, Vector2(avenue, best_city.half.y * 0.42 - 30.0))]
 
 	var best_town: Town = null
 	var best_town_d := INF
@@ -1174,10 +1425,9 @@ func find_spawn() -> Array:
 				best_town_d = t.pos.length()
 	if best_town != null:
 		# on the natural ground just south of the town, looking up a street
-		var street_x := best_town.pos.x - best_town.half.x + ROAD_WIDTH * 0.5
-		street_x += (best_town.nx >> 1) * (best_town.block_size.x + ROAD_WIDTH)
-		var start := Vector2(street_x, best_town.pos.y + best_town.half.y + 22.0)
-		return [start, Vector2(street_x, best_town.pos.y)]
+		var street := best_town.xs[best_town.nx >> 1] + ROAD_WIDTH * 0.5 - best_town.half.x
+		var start := best_town.pos + town_turn(best_town, Vector2(street, best_town.half.y + 22.0))
+		return [start, best_town.pos + town_turn(best_town, Vector2(street, 0.0))]
 
 	var best: Village = null
 	var best_d := INF

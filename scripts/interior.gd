@@ -31,10 +31,12 @@ const HOME := 0
 const SHOP := 1
 const OFFICE := 2
 const MALL := 3
-const KIND_NAMES := ["Flats", "Shop", "Offices", "Shopping mall"]
+const FACTORY := 4
+const KIND_NAMES := ["Flats", "Shop", "Offices", "Shopping mall", "Factory"]
 
-const WALLS := [Color(0.90, 0.87, 0.80), Color(0.92, 0.92, 0.90), Color(0.84, 0.86, 0.88), Color(0.93, 0.90, 0.84)]
-const CORRIDOR_FLOORS := [Color(0.55, 0.42, 0.30), Color(0.72, 0.70, 0.66), Color(0.36, 0.40, 0.46), Color(0.80, 0.76, 0.68)]
+const WALLS := [Color(0.90, 0.87, 0.80), Color(0.92, 0.92, 0.90), Color(0.84, 0.86, 0.88), Color(0.93, 0.90, 0.84), Color(0.72, 0.74, 0.74)]
+const CORRIDOR_FLOORS := [Color(0.55, 0.42, 0.30), Color(0.72, 0.70, 0.66), Color(0.36, 0.40, 0.46), Color(0.80, 0.76, 0.68), Color(0.44, 0.45, 0.46)]
+const MACHINES := [Color(0.20, 0.42, 0.34), Color(0.22, 0.34, 0.52), Color(0.80, 0.56, 0.12), Color(0.52, 0.20, 0.16)]
 const CEILING := Color(0.95, 0.95, 0.93)
 const DAYLIGHT := Color(0.74, 0.88, 1.0)
 const LAMP := Color(1.0, 0.98, 0.88)
@@ -100,6 +102,8 @@ func _init(p_gen: WorldGen) -> void:
 
 ## What a given floor of a building is used for.
 static func kind_of(e: WorldGen.Entrance, level: int, mall_levels: int) -> int:
+	if e.factory:
+		return FACTORY
 	if e.tower:
 		return MALL if level < mall_levels else OFFICE
 	if e.shop and level == 0:
@@ -158,6 +162,11 @@ func build(e: WorldGen.Entrance, level: int) -> Floor:
 			f.d = 8
 			corridor_row = 3
 			corridor_rows = 2
+		FACTORY:
+			f.w = 12 + int(_r(f) * 6.0)
+			f.d = 8
+			corridor_row = 2
+			corridor_rows = 6      # the shop floor
 	if not e.tower and e.levels == 1 and f.kind == HOME:
 		# a village house: one small flat
 		f.w = 5
@@ -247,6 +256,10 @@ func _room_type(f: Floor, room: Room) -> String:
 			return order[(room.index + int(roll * 3.0)) % order.size()]
 		SHOP:
 			return "storage"
+		FACTORY:
+			if roll < 0.4:
+				return "storage"
+			return "desks" if roll < 0.7 else "break"
 		OFFICE:
 			if roll < 0.5:
 				return "desks"
@@ -450,6 +463,23 @@ func _furnish_corridor(f: Floor, corridor_row: int, corridor_rows: int) -> void:
 				_item(f, x, (z0 + z1) * 0.5, 1.8, 0.5, 0.0, 0.45, WOOD, true)
 				_plant(f, x + 1.6, (z0 + z1) * 0.5)
 				x += 9.0
+		FACTORY:
+			# lines of machines along the hall, a conveyor between them
+			var line_z := z0 + 2.6
+			while line_z < z1 - 3.5:
+				var x := 3.2
+				while x < width - 4.5:
+					var col := _pick(f, MACHINES)
+					if _item(f, x, line_z, 2.4, 1.5, 0.0, 1.5 + _r(f) * 1.2, col, true):
+						Props.box(f.buf, Vector3(x + 0.6, 1.5, line_z), Vector3(0.7, 1.3, 0.7), STEEL, true)
+						Town.face_quad(f.buf, Vector3(x - 0.5, 1.1, line_z + 0.76), Vector2(0, 1), 0.7, 0.45, SCREEN)
+					x += 4.6
+				if _item(f, width * 0.5, line_z + 2.0, width - 9.0, 0.8, 0.0, 0.8, STEEL, true):
+					var bx := 5.5
+					while bx < width - 5.5:
+						Props.box(f.buf, Vector3(bx, 0.8, line_z + 2.0), Vector3(0.5, 0.4, 0.5), Color(0.70, 0.56, 0.38), true)
+						bx += 1.7
+				line_z += 5.2
 		OFFICE:
 			var x := 4.5
 			while x < width - 4.0:

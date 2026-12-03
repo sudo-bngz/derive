@@ -2,7 +2,8 @@ extends Node3D
 ## A map of the surroundings, shown on a small panel.
 ##
 ## The picture covers 4 km by 4 km around the player, north up: relief,
-## lakes, forests, roads, villages, towns and cities, with a 1 km grid. A red
+## lakes, forests, roads, villages, towns and cities (parks in green, industry
+## in brown), with a 1 km grid. A red
 ## arrow shows where you are and which way you look.
 ##
 ## The picture is drawn from the world generator on a background thread and
@@ -21,6 +22,8 @@ const COL_ROAD := Color(0.16, 0.16, 0.18)
 const COL_TOWN := Color(0.66, 0.64, 0.62)
 const COL_CORE := Color(0.40, 0.42, 0.48)
 const COL_PARK := Color(0.36, 0.62, 0.30)
+const COL_STREET := Color(0.50, 0.49, 0.48)
+const COL_INDUSTRY := Color(0.56, 0.46, 0.38)
 const COL_VILLAGE := Color(0.62, 0.22, 0.14)
 
 var gen: WorldGen
@@ -184,28 +187,27 @@ func _draw(center: Vector2) -> void:
 			for k in road.pts.size() - 1:
 				_line(image, origin, step, road.pts[k], road.pts[k + 1], COL_ROAD)
 
-	# towns and cities: the street grid as a block, parks in green, and the
-	# towers of a city in a darker tone
+	# towns and cities, pixel by pixel: streets, blocks, parks in green,
+	# industry in brown, and the towers of a city in a darker tone
 	for town in places:
-		_rect(image, origin, step, town.pos - town.half, town.pos + town.half, COL_TOWN)
-		if town.city:
-			var period := town.block_size + Vector2(WorldGen.ROAD_WIDTH, WorldGen.ROAD_WIDTH)
-			var corner := town.pos - town.half
-			for j in town.nz:
-				for i in town.nx:
-					var block := gen.get_block(town, i, j)
+		var reach_px := int(town.half.length() / step) + 2
+		var centre := (town.pos - origin) / step
+		for j in range(maxi(int(centre.y) - reach_px, 0), mini(int(centre.y) + reach_px, PIXELS - 1) + 1):
+			for i in range(maxi(int(centre.x) - reach_px, 0), mini(int(centre.x) + reach_px, PIXELS - 1) + 1):
+				var p := origin + Vector2(i + 0.5, j + 0.5) * step
+				if gen.town_distance(p.x, p.y, town) > 0.0:
+					continue
+				var block := gen.block_at_grid(town, gen.town_to_grid(town, p))
+				var col := COL_STREET
+				if block != null:
+					col = COL_TOWN
 					if block.park:
-						_rect(image, origin, step, block.center - block.half, block.center + block.half, COL_PARK)
+						col = COL_PARK
+					elif block.industrial:
+						col = COL_INDUSTRY
 					elif block.core > 0.3:
-						_rect(image, origin, step, block.center - block.half, block.center + block.half,
-								COL_TOWN.lerp(COL_CORE, block.core))
-			# main streets every few blocks, so the grid reads at this scale
-			for i in range(0, town.nx + 1, 4):
-				var x := corner.x + i * period.x + WorldGen.ROAD_WIDTH * 0.5
-				_line(image, origin, step, Vector2(x, corner.y), Vector2(x, corner.y + town.half.y * 2.0), COL_ROAD)
-			for j in range(0, town.nz + 1, 6):
-				var z := corner.y + j * period.y + WorldGen.ROAD_WIDTH * 0.5
-				_line(image, origin, step, Vector2(corner.x, z), Vector2(corner.x + town.half.x * 2.0, z), COL_ROAD)
+						col = COL_TOWN.lerp(COL_CORE, block.core)
+				image.set_pixel(i, j, col)
 
 	# villages: a small red square
 	var cells := int(ceil(SPAN / WorldGen.VILLAGE_CELL)) + 1

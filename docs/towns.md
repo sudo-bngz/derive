@@ -22,6 +22,51 @@ Towns use the same 640 m cell grid as villages (`world_gen.gd`,
 With the default seed that gives about one town per 6 km² and one village per
 2.6 km².
 
+## Streets that bend
+
+![A city from above: uneven blocks, turned and bent](streets.jpg)
+
+A town is designed on a grid, then deformed, so that no two streets are
+parallel and none is straight:
+
+1. **Uneven blocks.** Every column and every row of the grid has its own
+   width (plus or minus 30 % in a city).
+2. **An angle.** The whole town is turned by a random angle.
+3. **A bend.** A smooth displacement (up to about 30 m in a city, 10 m in a
+   town) moves every point, with broad curves and smaller wobbles on top. It
+   fades to nothing at the town's edge, which stays a rectangle.
+
+Everything about a town (blocks, buildings, doors, cars, walkers) is
+described in the straight "grid coordinates" and bent on the way to the
+world: `town_to_world()` and `town_to_grid()` in `world_gen.gd`. Roads and
+sidewalks are cut into 12 m pieces so they follow the curves; buildings keep
+straight walls but become slightly skewed, as in an old town. Collisions,
+doors and the map use the inverse of the bend, exact to about a millimetre.
+
+This is a deformed grid, not a plan grown from history: there are no
+boulevards cutting diagonally through blocks and no squares where six
+streets meet.
+
+## Industry
+
+![The industrial district of a city](industry.jpg)
+
+![A small town with its factory, and the roads that reach it](town.jpg)
+
+Each city has an industrial district: three wide columns of blocks on its
+west or east side, over 40 % of its length. A third of small towns have one
+industrial block. A block holds one of:
+
+| Plant | What stands there |
+|-------|-------------------|
+| Factory | One great hall under a saw-tooth roof, one to three banded chimneys with smoke, loading doors, storage tanks |
+| Warehouses | One to four sheds with dock doors and lorries |
+| Tank farm | Storage tanks and silos, a small office |
+| Container yard | Rows of container stacks up to four high, a small office |
+
+Factory halls and warehouses can be entered: a shop floor with lines of
+machines and a conveyor, plus storage, an office and a break room.
+
 ## Cities
 
 A city is a town at another scale (`_make_city()` in `world_gen.gd`). It uses
@@ -32,10 +77,10 @@ the size and the buildings.
 
 | | Town | City |
 |---|------|------|
-| Grid | 3-4 by 2-4 blocks | 14-20 by 22-34 blocks |
+| Grid | 3-4 by 2-4 blocks | 14-19 by 22-32 blocks |
 | Size | up to 250 m | 1.2 to 1.85 km |
-| Blocks | 42-50 m by 36-46 m | 80 m by 44 m |
-| Cell | one per 640 m cell | one candidate per 3840 m cell, 30 % chance |
+| Blocks | about 46 m by 40 m | about 78 m by 46 m, each column and row different |
+| Cell | one per 640 m cell | one candidate per 4480 m cell, 40 % chance |
 | Buildings | 2 to 5 floors | 3 to about 60 floors |
 
 - **Two clusters of towers**: a large one south of the park and a smaller one
@@ -53,14 +98,15 @@ the size and the buildings.
 - Villages and small towns keep out of a city's surroundings.
 
 With the default seed there is one city per 66 km² on average; the nearest is
-2.5 km from the world origin, and the game starts on one of its avenues.
+about 2.3 km from the world origin, and the game starts on one of its avenues.
 
 Blocks are created the first time something needs them (`get_block()`), since
 a city has several hundred and most are never visited. Only the blocks around
 the player have moving cars (2 by 3 blocks each way) and walkers (1 by 2).
 
-Measured in the city with the default view distance, in desktop mode: 80 000
-to 130 000 triangles and 230 to 260 draw calls per frame. That is untested on
+Measured in the city with the default view distance, in desktop mode: about
+100 000 triangles and 200 to 260 draw calls per frame at street level, twice
+that from high above the centre. That is untested on
 the Quest 2; if it is too much, lower `view_radius` first.
 
 ## Country roads

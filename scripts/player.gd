@@ -315,11 +315,14 @@ func _turn(angle: float) -> void:
 ## Keeps the player out of house walls, tree trunks and stones.
 func _push_out(p: Vector2) -> Vector2:
 	var town := gen.town_at(p.x, p.y)
-	if town != null:
-		var block := gen.block_at(p.x, p.y, town)
+	if town != null and gen.town_distance(p.x, p.y, town) < 0.0:
+		# buildings are boxes in the town's own (straight) coordinates
+		var g := gen.town_to_grid(town, p)
+		var block := gen.block_at_grid(town, g)
 		if block != null:
+			var pushed := false
 			for bld in block.buildings:
-				var off := p - bld.pos
+				var off := g - bld.pos
 				var bx := bld.size.x * 0.5 + BODY_RADIUS
 				var bz := bld.size.z * 0.5 + BODY_RADIUS
 				if absf(off.x) < bx and absf(off.y) < bz:
@@ -327,7 +330,10 @@ func _push_out(p: Vector2) -> Vector2:
 						off.x = bx if off.x >= 0.0 else -bx
 					else:
 						off.y = bz if off.y >= 0.0 else -bz
-					p = bld.pos + off
+					g = bld.pos + off
+					pushed = true
+			if pushed:
+				p = gen.town_to_world(town, g)
 
 	var village := gen.village_at(p.x, p.y)
 	if village != null:

@@ -6,7 +6,8 @@ extends RefCounted
 ## Like trees and houses, everything is appended to the chunk's props buffer
 ## (see props.gd), so a whole stretch of street is still one draw call.
 ## Each piece belongs to the chunk that contains its centre: nothing is
-## clipped at chunk borders.
+## clipped at chunk borders. Everything is written in the town's grid
+## coordinates and bent into the world at the end (see add_chunk).
 ##
 ## Street sides. Each block is processed side by side. A side has an outward
 ## normal `n` and a travel direction `d`: the way traffic flows in the lane
@@ -40,6 +41,13 @@ const BIN_GREEN := Color(0.15, 0.35, 0.22)
 const TYRE := Color(0.08, 0.08, 0.09)
 const HEADLIGHT := Color(1.0, 0.97, 0.80)
 const TAILLIGHT := Color(0.70, 0.08, 0.08)
+const YARD := Color(0.46, 0.46, 0.45)
+const STEEL_DOOR := Color(0.30, 0.33, 0.36)
+const CONTAINER_COLORS := [
+	Color(0.70, 0.22, 0.16), Color(0.16, 0.34, 0.60), Color(0.20, 0.48, 0.36),
+	Color(0.85, 0.62, 0.16), Color(0.80, 0.80, 0.78), Color(0.48, 0.24, 0.14),
+	Color(0.22, 0.56, 0.62),
+]
 
 const CAR_COLORS := [
 	Color(0.82, 0.82, 0.84), Color(0.14, 0.15, 0.17), Color(0.55, 0.57, 0.60),
@@ -57,6 +65,7 @@ const SIDE_D := [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)]
 var gen: WorldGen
 var _props: Props
 var _parked: Array[Props.Buf] = []
+var _lorry: Props.Buf
 
 
 func _init(p_gen: WorldGen, p_props: Props) -> void:
@@ -65,6 +74,7 @@ func _init(p_gen: WorldGen, p_props: Props) -> void:
 	for i in CAR_COLORS.size():
 		var col: Color = CAR_COLORS[i]
 		_parked.append(make_car(col))
+	_lorry = make_lorry(Color(0.20, 0.36, 0.60))
 
 
 # ------------------------------------------------------------- primitives
@@ -164,77 +174,165 @@ static func make_person(shirt: Color, trousers: Color, skin: Color, hair: Color)
 
 # ------------------------------------------------------------------ chunk
 
-## Appends everything of `town` whose centre lies in the chunk at `origin`
-## (absolute x/z of the chunk corner). Vertices are chunk-local.
+## Appends everything of `town` that belongs to the chunk at `origin`
+## (absolute x/z of the chunk corner).
+##
+## Geometry is first written in the town's grid coordinates (see
+## world_gen.gd), as if every street were straight; _emit() then turns and
+## bends each vertex into the world. Roads and sidewalks are cut into small
+## quads so that they follow the bend.
 func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, lod: int) -> void:
 	var road := WorldGen.ROAD_WIDTH
-	var period := town.block_size + Vector2(road, road)
-	var west := town.pos.x - town.half.x
-	var north := town.pos.y - town.half.y
-	var east := town.pos.x + town.half.x
-	var south := town.pos.y + town.half.y
 	var y := town.h
 	var foot := y - WorldGen.TOWN_SINK - 0.4
+	var cell := 12.0 if lod <= 1 else 24.0
+	var tb := Props.Buf.new()
 
-	# Road surface, one tile per block (the block plus the roads on its west
-	# and north), with a low wall where the town ends.
-	# only the part of the grid this chunk can touch
-	var i0 := clampi(floori((origin.x - west) / period.x) - 1, 0, town.nx)
-	var i1 := clampi(floori((origin.x + size - west) / period.x) + 1, 0, town.nx)
-	var j0 := clampi(floori((origin.y - north) / period.y) - 1, 0, town.nz)
-	var j1 := clampi(floori((origin.y + size - north) / period.y) + 1, 0, town.nz)
+	# the columns and rows this chunk can touch (the bend moves things by
+	# 40 m at most, a chunk's half diagonal is 45 m)
+	var mid := gen.town_to_grid(town, origin + Vector2(size, size) * 0.5)
+	var lo := gen.town_cell(town, mid - Vector2(95.0, 95.0))
+	var hi := gen.town_cell(town, mid + Vector2(95.0, 95.0))
+	var i0 := clampi(lo.x, 0, town.nx)
+	var i1 := clampi(hi.x, 0, town.nx)
+	var j0 := clampi(lo.y, 0, town.nz)
+	var j1 := clampi(hi.y, 0, town.nz)
+
+	# Road surface. Road i runs north-south on the west of column i, road j
+	# east-west on the north of row j; the last ones close the grid.
 	for j in range(j0, j1 + 1):
 		for i in range(i0, i1 + 1):
-			var ax0 := west + i * period.x
-			var az0 := north + j * period.y
-			var ax1 := minf(ax0 + period.x, east)
-			var az1 := minf(az0 + period.y, south)
-			if not _inside((ax0 + ax1) * 0.5, (az0 + az1) * 0.5, origin, size):
-				continue
-			var x0 := ax0 - origin.x
-			var x1 := ax1 - origin.x
-			var z0 := az0 - origin.y
-			var z1 := az1 - origin.y
-			flat_quad(b, x0, z0, x1, z1, y, ASPHALT)
-			if i == 0:
-				Props.quad(b, Vector3(x0, foot, z0), Vector3(x0, foot, z1), Vector3(x0, y, z1), Vector3(x0, y, z0), Vector3(-1, 0, 0), PAVEMENT)
-			if i == town.nx:
-				Props.quad(b, Vector3(x1, foot, z0), Vector3(x1, foot, z1), Vector3(x1, y, z1), Vector3(x1, y, z0), Vector3(1, 0, 0), PAVEMENT)
-			if j == 0:
-				Props.quad(b, Vector3(x0, foot, z0), Vector3(x1, foot, z0), Vector3(x1, y, z0), Vector3(x0, y, z0), Vector3(0, 0, -1), PAVEMENT)
-			if j == town.nz:
-				Props.quad(b, Vector3(x0, foot, z1), Vector3(x1, foot, z1), Vector3(x1, y, z1), Vector3(x0, y, z1), Vector3(0, 0, 1), PAVEMENT)
+			var x0 := town.xs[i] - town.half.x
+			var z0 := town.zs[j] - town.half.y
+			var x1 := town.half.x if i == town.nx else town.xs[i + 1] - town.half.x
+			var z1 := town.half.y if j == town.nz else town.zs[j + 1] - town.half.y
+			# the piece of avenue beside this block (and the crossing above it)
+			if _owns(town, Vector2(x0 + road * 0.5, (z0 + z1) * 0.5), origin, size):
+				_paved(tb, x0, z0, x0 + road, z1, y, ASPHALT, cell)
+				if i == 0:
+					Props.quad(tb, Vector3(x0, foot, z0), Vector3(x0, foot, z1), Vector3(x0, y, z1), Vector3(x0, y, z0), Vector3(-1, 0, 0), PAVEMENT)
+				if i == town.nx:
+					var xe := x0 + road
+					Props.quad(tb, Vector3(xe, foot, z0), Vector3(xe, foot, z1), Vector3(xe, y, z1), Vector3(xe, y, z0), Vector3(1, 0, 0), PAVEMENT)
+				if j == 0:
+					Props.quad(tb, Vector3(x0, foot, z0), Vector3(x0 + road, foot, z0), Vector3(x0 + road, y, z0), Vector3(x0, y, z0), Vector3(0, 0, -1), PAVEMENT)
+				if j == town.nz:
+					Props.quad(tb, Vector3(x0, foot, z1), Vector3(x0 + road, foot, z1), Vector3(x0 + road, y, z1), Vector3(x0, y, z1), Vector3(0, 0, 1), PAVEMENT)
+			# the piece of street above this block
+			if i < town.nx and _owns(town, Vector2((x0 + road + x1) * 0.5, z0 + road * 0.5), origin, size):
+				_paved(tb, x0 + road, z0, x1, z0 + road, y, ASPHALT, cell)
+				if j == 0:
+					Props.quad(tb, Vector3(x0 + road, foot, z0), Vector3(x1, foot, z0), Vector3(x1, y, z0), Vector3(x0 + road, y, z0), Vector3(0, 0, -1), PAVEMENT)
+				if j == town.nz:
+					var ze := z0 + road
+					Props.quad(tb, Vector3(x0 + road, foot, ze), Vector3(x1, foot, ze), Vector3(x1, y, ze), Vector3(x0 + road, y, ze), Vector3(0, 0, 1), PAVEMENT)
 
 	for j in range(j0, mini(j1, town.nz - 1) + 1):
 		for i in range(i0, mini(i1, town.nx - 1) + 1):
-			var bx := west + WorldGen.ROAD_WIDTH + town.block_size.x * 0.5 + i * period.x
-			var bz := north + WorldGen.ROAD_WIDTH + town.block_size.y * 0.5 + j * period.y
-			if _inside(bx, bz, origin, size):
-				_block(b, town, gen.get_block(town, i, j), origin, lod)
+			var block := gen.get_block(town, i, j)
+			if _owns(town, block.center, origin, size):
+				_block(tb, town, block, lod, cell)
+
+	_emit(b, tb, town, origin)
 
 
 func _inside(x: float, z: float, origin: Vector2, size: float) -> bool:
 	return x >= origin.x and x < origin.x + size and z >= origin.y and z < origin.y + size
 
 
-func _block(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, origin: Vector2, lod: int) -> void:
-	# centre of the block at road level, chunk-local
-	var c := Vector3(block.center.x - origin.x, town.h, block.center.y - origin.y)
-	Props.box(b, c, Vector3(block.half.x * 2.0, WorldGen.CURB, block.half.y * 2.0), PAVEMENT, true)
+## True when grid point g, once bent into the world, lies in the chunk.
+func _owns(town: WorldGen.Town, g: Vector2, origin: Vector2, size: float) -> bool:
+	var w := gen.town_to_world(town, g)
+	return w.x >= origin.x and w.x < origin.x + size and w.y >= origin.y and w.y < origin.y + size
+
+
+## Moves geometry from grid coordinates into the chunk: every vertex is
+## turned and bent, normals are turned.
+func _emit(b: Props.Buf, tb: Props.Buf, town: WorldGen.Town, origin: Vector2) -> void:
+	var count := tb.v.size()
+	if count == 0:
+		return
+	var out := PackedVector3Array()
+	out.resize(count)
+	for k in count:
+		var v := tb.v[k]
+		var w := gen.town_to_world(town, Vector2(v.x, v.z))
+		out[k] = Vector3(w.x - origin.x, v.y, w.y - origin.y)
+	b.v.append_array(out)
+	# grid x -> world (ca, sa): a turn of -angle around the vertical axis
+	var turn := Basis(Vector3(town.ca, 0.0, town.sa), Vector3.UP, Vector3(-town.sa, 0.0, town.ca))
+	b.n.append_array(Transform3D(turn, Vector3.ZERO) * tb.n)
+	b.c.append_array(tb.c)
+
+
+## A flat rectangle cut into pieces of about `cell` metres.
+func _paved(tb: Props.Buf, x0: float, z0: float, x1: float, z1: float, y: float, col: Color, cell: float) -> void:
+	var nx := maxi(1, int(ceil((x1 - x0) / cell)))
+	var nz := maxi(1, int(ceil((z1 - z0) / cell)))
+	var sx := (x1 - x0) / nx
+	var sz := (z1 - z0) / nz
+	for j in nz:
+		for i in nx:
+			flat_quad(tb, x0 + i * sx, z0 + j * sz, x0 + (i + 1) * sx, z0 + (j + 1) * sz, y, col)
+
+
+## The kerb: a low wall around a rectangle, cut like _paved.
+func _kerb(tb: Props.Buf, x0: float, z0: float, x1: float, z1: float, y0: float, y1: float, col: Color, cell: float) -> void:
+	var nx := maxi(1, int(ceil((x1 - x0) / cell)))
+	var nz := maxi(1, int(ceil((z1 - z0) / cell)))
+	var sx := (x1 - x0) / nx
+	var sz := (z1 - z0) / nz
+	for i in nx:
+		var a := x0 + i * sx
+		var c := a + sx
+		Props.quad(tb, Vector3(a, y0, z0), Vector3(c, y0, z0), Vector3(c, y1, z0), Vector3(a, y1, z0), Vector3(0, 0, -1), col)
+		Props.quad(tb, Vector3(a, y0, z1), Vector3(c, y0, z1), Vector3(c, y1, z1), Vector3(a, y1, z1), Vector3(0, 0, 1), col)
+	for j in nz:
+		var a := z0 + j * sz
+		var c := a + sz
+		Props.quad(tb, Vector3(x0, y0, a), Vector3(x0, y0, c), Vector3(x0, y1, c), Vector3(x0, y1, a), Vector3(-1, 0, 0), col)
+		Props.quad(tb, Vector3(x1, y0, a), Vector3(x1, y0, c), Vector3(x1, y1, c), Vector3(x1, y1, a), Vector3(1, 0, 0), col)
+
+
+func _block(tb: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, lod: int, cell: float) -> void:
+	# centre of the block at road level, in grid coordinates
+	var c := Vector3(block.center.x, town.h, block.center.y)
 	var ground := town.h + WorldGen.CURB
+	var x0 := block.center.x - block.half.x
+	var x1 := block.center.x + block.half.x
+	var z0 := block.center.y - block.half.y
+	var z1 := block.center.y + block.half.y
+	_paved(tb, x0, z0, x1, z1, ground, YARD if block.industrial else PAVEMENT, cell)
+	_kerb(tb, x0, z0, x1, z1, town.h, ground, PAVEMENT, cell)
 	if block.park:
-		_park(b, block, c + Vector3(0.0, WorldGen.CURB, 0.0), lod)
+		_park(tb, block, c + Vector3(0.0, WorldGen.CURB, 0.0), lod)
 	else:
 		for bld in block.buildings:
-			_building(b, bld, Vector3(bld.pos.x - origin.x, ground, bld.pos.y - origin.y), lod)
+			_building(tb, bld, Vector3(bld.pos.x, ground, bld.pos.y), lod)
 	if lod <= 1:
 		for side in 4:
-			_street_side(b, town, block, c, side)
+			_street_side(tb, town, block, c, side)
 
 
 # -------------------------------------------------------------- buildings
 
 func _building(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> void:
+	match bld.kind:
+		WorldGen.KIND_FACTORY:
+			_factory(b, bld, base, lod)
+			return
+		WorldGen.KIND_WAREHOUSE:
+			_warehouse(b, bld, base, lod)
+			return
+		WorldGen.KIND_TANK:
+			_tank(b, bld, base)
+			return
+		WorldGen.KIND_SILOS:
+			_silos(b, bld, base)
+			return
+		WorldGen.KIND_CONTAINERS:
+			_containers(b, bld, base)
+			return
 	if bld.tower:
 		_tower(b, bld, base, lod)
 		return
@@ -342,6 +440,153 @@ func _tower(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> vo
 		var wall := base + out * (d * 0.5 + 0.08)
 		face_quad(b, wall + Vector3(0.0, 2.0, 0.0), n, w - 2.4, 3.4, GLASS)
 		face_quad(b, wall + out * 0.03 + Vector3(0.0, 1.2, 0.0), n, 2.2, 2.4, DOOR)
+
+
+# ---------------------------------------------------------------- industry
+
+## A factory hall: a long shed under a saw-tooth roof (glass on the steep
+## side of each tooth), loading doors, and tall chimneys that smoke.
+func _factory(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> void:
+	var w := bld.size.x
+	var h := bld.size.y
+	var d := bld.size.z
+	var col := bld.wall_color
+	Props.box(b, base - Vector3(0.0, 0.6, 0.0), Vector3(w, h + 0.6, d), col, true)
+
+	# saw-tooth roof, teeth running across the hall
+	var teeth := maxi(2, int(w / 9.0))
+	var tooth := w / teeth
+	var rise := 3.2
+	for k in teeth:
+		var xa := base.x - w * 0.5 + k * tooth
+		var xb := xa + tooth
+		var za := base.z - d * 0.5
+		var zb := base.z + d * 0.5
+		var top := base.y + h + rise
+		var eave := base.y + h
+		# the steep glazed side, then the long slope
+		Props.quad(b, Vector3(xa, eave, za), Vector3(xa, eave, zb), Vector3(xa, top, zb), Vector3(xa, top, za), Vector3(-1, 0, 0), GLASS.lightened(0.25))
+		Props.quad(b, Vector3(xa, top, za), Vector3(xa, top, zb), Vector3(xb, eave, zb), Vector3(xb, eave, za), Vector3(0.3, 1, 0), ROOF_FLAT.lightened(0.1))
+		Props.tri(b, Vector3(xa, eave, za), Vector3(xb, eave, za), Vector3(xa, top, za), Vector3(0, 0, -1), col.darkened(0.08))
+		Props.tri(b, Vector3(xa, eave, zb), Vector3(xb, eave, zb), Vector3(xa, top, zb), Vector3(0, 0, 1), col.darkened(0.08))
+
+	# chimneys behind the hall's street side, banded red and white at the top
+	for k in bld.chimneys:
+		var at := base + Vector3(w * 0.5 - 7.0 - k * 9.0, h, d * 0.5 - 7.0)
+		var tall := 26.0 + 9.0 * ((k * 7 + int(w)) % 3)
+		_tube(b, at, 1.7, 1.3, tall * 0.7, 8, Color(0.52, 0.34, 0.28))
+		_tube(b, at + Vector3(0.0, tall * 0.7, 0.0), 1.3, 1.2, tall * 0.1, 8, Color(0.90, 0.90, 0.88))
+		_tube(b, at + Vector3(0.0, tall * 0.8, 0.0), 1.2, 1.1, tall * 0.1, 8, Color(0.72, 0.16, 0.12))
+		_tube(b, at + Vector3(0.0, tall * 0.9, 0.0), 1.1, 1.05, tall * 0.1, 8, Color(0.90, 0.90, 0.88))
+		if lod <= 2:
+			# smoke: a few pale puffs drifting off
+			for puff in 4:
+				var p := at + Vector3(1.5 + puff * 3.4, tall + 2.5 + puff * 2.6, 0.8 * puff)
+				var r := 2.0 + puff * 0.9
+				var grey := Color(0.86, 0.86, 0.87).darkened(0.04 * puff)
+				Props.cone(b, p, r, r * 0.9, 6, puff * 0.6, grey)
+				Props.cone(b, p, r, -r * 0.7, 6, puff * 0.6, grey.darkened(0.08))
+
+	if lod > 1:
+		return
+	# street side: a coloured band, loading doors, the entrance in the middle
+	var n := Vector2(0.0, -1.0) if bld.facing == 0 else Vector2(0.0, 1.0)
+	var wall := base + Vector3(0.0, 0.0, n.y * (d * 0.5 + 0.06))
+	face_quad(b, wall + Vector3(0.0, h - 1.6, 0.0), n, w - 1.0, 1.2, col.darkened(0.3))
+	face_quad(b, wall + Vector3(0.0, 1.2, 0.03 * n.y), n, 1.6, 2.4, DOOR)
+	var doors := maxi(1, int(w / 22.0))
+	for k in doors:
+		for side in [-1.0, 1.0]:
+			var off: float = side * (8.0 + k * 11.0)
+			if absf(off) < w * 0.5 - 4.0:
+				face_quad(b, wall + Vector3(off, 2.2, 0.0), n, 5.0, 4.4, STEEL_DOOR)
+
+
+## A warehouse: a plain shed under a low pitched roof, with dock doors.
+func _warehouse(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> void:
+	var w := bld.size.x
+	var h := bld.size.y
+	var d := bld.size.z
+	var col := bld.wall_color
+	Props.box(b, base - Vector3(0.0, 0.6, 0.0), Vector3(w, h + 0.6, d), col, false)
+	var eave := base.y + h
+	var ridge := eave + w * 0.09
+	var xa := base.x - w * 0.5
+	var xb := base.x + w * 0.5
+	var za := base.z - d * 0.5
+	var zb := base.z + d * 0.5
+	var roof := ROOF_FLAT.lightened(0.18)
+	Props.quad(b, Vector3(xa, eave, za), Vector3(xa, eave, zb), Vector3(base.x, ridge, zb), Vector3(base.x, ridge, za), Vector3(-0.3, 1, 0), roof)
+	Props.quad(b, Vector3(xb, eave, za), Vector3(xb, eave, zb), Vector3(base.x, ridge, zb), Vector3(base.x, ridge, za), Vector3(0.3, 1, 0), roof.darkened(0.08))
+	Props.tri(b, Vector3(xa, eave, za), Vector3(xb, eave, za), Vector3(base.x, ridge, za), Vector3(0, 0, -1), col)
+	Props.tri(b, Vector3(xa, eave, zb), Vector3(xb, eave, zb), Vector3(base.x, ridge, zb), Vector3(0, 0, 1), col)
+	if lod > 1:
+		return
+	# dock doors on the yard (south) side, a lorry at one of them
+	var wall := base + Vector3(0.0, 0.0, d * 0.5 + 0.06)
+	var docks := maxi(1, int(w / 9.0))
+	for k in docks:
+		var off := -w * 0.5 + (k + 0.5) * w / docks
+		face_quad(b, wall + Vector3(off, 2.6, 0.0), Vector2(0, 1), 4.2, 3.8, STEEL_DOOR)
+		if k % 2 == 0:
+			append(b, _lorry, 0.0, Vector3(base.x + off, base.y, base.z + d * 0.5 + 5.2))
+	# and the way in from the street
+	if bld.door:
+		face_quad(b, base + Vector3(0.0, 1.2, -d * 0.5 - 0.08), Vector2(0, -1), 1.6, 2.4, DOOR)
+
+
+## A storage tank: a wide cylinder under a shallow cone, with a stair band.
+func _tank(b: Props.Buf, bld: WorldGen.Building, base: Vector3) -> void:
+	var r := bld.size.x * 0.5
+	var h := bld.size.y
+	_tube(b, base, r, r, h, 12, bld.wall_color)
+	Props.cone(b, base + Vector3(0.0, h, 0.0), r, r * 0.18, 12, 0.0, bld.wall_color.darkened(0.08))
+	_tube(b, base + Vector3(0.0, h * 0.62, 0.0), r + 0.05, r + 0.05, 0.5, 12, Color(0.20, 0.36, 0.56))
+
+
+## Four tall silos in a square, with cone tops.
+func _silos(b: Props.Buf, bld: WorldGen.Building, base: Vector3) -> void:
+	var r := bld.size.x * 0.22
+	var h := bld.size.y * 1.35
+	for k in 4:
+		var at := base + Vector3(((k & 1) - 0.5) * r * 2.2, 0.0, ((k >> 1) - 0.5) * r * 2.2)
+		_tube(b, at, r, r, h, 8, bld.wall_color.darkened(0.05 * k))
+		Props.cone(b, at + Vector3(0.0, h, 0.0), r, r * 0.8, 8, 0.0, STEEL_DOOR)
+
+
+## A stack of shipping containers, each its own colour.
+func _containers(b: Props.Buf, bld: WorldGen.Building, base: Vector3) -> void:
+	for level in bld.floors:
+		for row in 2:
+			var seed_k := int(absf(bld.pos.x) * 3.0 + absf(bld.pos.y) * 7.0) + level * 5 + row * 11
+			var col: Color = CONTAINER_COLORS[seed_k % CONTAINER_COLORS.size()]
+			Props.box(b, base + Vector3(0.0, level * 2.6, (row - 0.5) * 2.5), Vector3(12.0, 2.55, 2.42), col, true)
+
+
+## A cylinder or a tapering pipe standing on `base`.
+static func _tube(b: Props.Buf, base: Vector3, r0: float, r1: float, height: float, sides: int, col: Color) -> void:
+	var up := Vector3(0.0, height, 0.0)
+	for i in sides:
+		var a0 := TAU * i / sides
+		var a1 := TAU * (i + 1) / sides
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		var shade := col.darkened(0.12) if i % 2 == 0 else col
+		Props.quad(b, base + d0 * r0, base + d1 * r0, base + d1 * r1 + up, base + d0 * r1 + up, d0 + d1, shade)
+
+
+## A lorry, 12 m long, cab toward +z, wheels on y = 0.
+static func make_lorry(cab: Color) -> Props.Buf:
+	var b := Props.Buf.new()
+	Props.box(b, Vector3(0.0, 0.9, -1.4), Vector3(2.5, 2.9, 9.0), Color(0.86, 0.86, 0.84), true)
+	Props.box(b, Vector3(0.0, 0.6, 4.4), Vector3(2.4, 2.4, 2.2), cab, true)
+	face_quad(b, Vector3(0.0, 2.2, 5.52), Vector2(0, 1), 2.0, 0.9, GLASS)
+	for sx in [-1.0, 1.0]:
+		for z in [-4.6, -3.4, 0.6, 4.2]:
+			var wx: float = sx * 1.1
+			var wz: float = z
+			Props.box(b, Vector3(wx, 0.0, wz), Vector3(0.3, 1.0, 1.0), TYRE, true)
+	return b
 
 
 # ------------------------------------------------------------------- roads

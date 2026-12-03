@@ -88,7 +88,7 @@ func _make_multimesh(buf: Props.Buf, mat: Material, count: int, tinted: bool) ->
 	node.multimesh = mm
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# instances move every frame: use a fixed, generous culling box instead
-	node.custom_aabb = AABB(Vector3(-1200.0, -5.0, -1200.0), Vector3(2400.0, 20.0, 2400.0))
+	node.custom_aabb = AABB(Vector3(-1500.0, -5.0, -1500.0), Vector3(3000.0, 20.0, 3000.0))
 	add_child(node)
 	return mm
 
@@ -111,10 +111,8 @@ func update(player: Vector2) -> void:
 	_car_i = 0
 	_walker_i = [0, 0, 0, 0]
 	# only the blocks around the player are alive
-	var period := town.block_size + Vector2(WorldGen.ROAD_WIDTH, WorldGen.ROAD_WIDTH)
-	var here := Vector2i(
-			clampi(floori((player.x - (town.pos.x - town.half.x)) / period.x), 0, town.nx - 1),
-			clampi(floori((player.y - (town.pos.y - town.half.y)) / period.y), 0, town.nz - 1))
+	var cell := gen.town_cell(town, gen.town_to_grid(town, player))
+	var here := Vector2i(clampi(cell.x, 0, town.nx - 1), clampi(cell.y, 0, town.nz - 1))
 	for j in range(maxi(here.y - CAR_RANGE.y, 0), mini(here.y + CAR_RANGE.y, town.nz - 1) + 1):
 		for i in range(maxi(here.x - CAR_RANGE.x, 0), mini(here.x + CAR_RANGE.x, town.nx - 1) + 1):
 			var with_walkers := absi(i - here.x) <= WALKER_RANGE.x and absi(j - here.y) <= WALKER_RANGE.y
@@ -123,7 +121,9 @@ func update(player: Vector2) -> void:
 
 
 func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with_walkers: bool) -> void:
-	var c := block.center - town.pos
+	# positions are worked out in the town's grid coordinates, then bent
+	# into the world; this node sits at the town centre
+	var c := block.center
 
 	var a := block.half.x + LANE
 	var b := block.half.y + LANE
@@ -135,9 +135,13 @@ func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with
 		var at := loop_point(a, b, LANE, s)
 		var pos: Vector2 = at[0]
 		var dir: Vector2 = at[1]
+		# a car follows the bend of its street: its heading is measured
+		# between two points of its path
+		var w0 := gen.town_to_world(town, c + pos)
+		var ahead := gen.town_to_world(town, c + pos + dir * 1.5) - w0
 		_cars.set_instance_transform(_car_i, Transform3D(
-				Basis(Vector3.UP, atan2(dir.x, dir.y)),
-				Vector3(c.x + pos.x, 0.0, c.y + pos.y)))
+				Basis(Vector3.UP, atan2(ahead.x, ahead.y)),
+				Vector3(w0.x - town.pos.x, 0.0, w0.y - town.pos.y)))
 		var tint: Color = CAR_TINTS[posmod(block.id.x * 7 + block.id.y * 3 + k * 5, CAR_TINTS.size())]
 		_cars.set_instance_color(_car_i, tint)
 		_car_i += 1
@@ -164,9 +168,11 @@ func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with
 		if backward:
 			dir = -dir
 		var bob := absf(sin(now * 6.5 + k * 1.7 + block.phase * 9.0)) * 0.05
+		var ww := gen.town_to_world(town, c + pos)
+		var facing := gen.town_turn(town, dir)
 		_walkers[kind].set_instance_transform(slot, Transform3D(
-				Basis(Vector3.UP, atan2(dir.x, dir.y)),
-				Vector3(c.x + pos.x, WorldGen.CURB + bob, c.y + pos.y)))
+				Basis(Vector3.UP, atan2(facing.x, facing.y)),
+				Vector3(ww.x - town.pos.x, WorldGen.CURB + bob, ww.y - town.pos.y)))
 		_walker_i[kind] = slot + 1
 
 
