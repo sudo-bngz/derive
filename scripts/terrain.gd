@@ -11,6 +11,7 @@ extends Node3D
 
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Props := preload("res://scripts/props.gd")
+const TownBuilder := preload("res://scripts/town.gd")
 
 const LOD_QUADS := [32, 16, 8, 4]       # ground quads per chunk side, per LOD
 const LOD_LIMIT := [1.5, 3.5, 6.5]      # distance (in chunks) where each LOD ends
@@ -26,6 +27,7 @@ var origin_chunk := Vector2i.ZERO
 
 var gen: WorldGen
 var _props: Props
+var _town_builder: TownBuilder
 var _terrain_mat: StandardMaterial3D
 var _props_mat: StandardMaterial3D
 
@@ -47,6 +49,7 @@ func setup(p_gen: WorldGen, p_view_radius: int) -> void:
 	gen = p_gen
 	view_radius = p_view_radius
 	_props = Props.new()
+	_town_builder = TownBuilder.new(gen, _props)
 
 	_terrain_mat = StandardMaterial3D.new()
 	_terrain_mat.vertex_color_use_as_albedo = true
@@ -240,8 +243,8 @@ func _install(result: Dictionary) -> void:
 
 
 # ------------------------------------------------------------ chunk build
-# Runs on worker threads: only touches `gen`, `_props` (both read-only here)
-# and local data.
+# Runs on worker threads: only touches `gen`, `_props` and `_town_builder`
+# (all read-only here) and local data.
 
 func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 	var size := WorldGen.CHUNK_SIZE
@@ -257,7 +260,7 @@ func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 	for j in w:
 		var az := oz + (j - 1) * step
 		for i in w:
-			hs[j * w + i] = gen.height(ox + (i - 1) * step, az)
+			hs[j * w + i] = gen.mesh_height(ox + (i - 1) * step, az)
 
 	var vw := n + 1
 	var grid_count := vw * vw
@@ -352,6 +355,11 @@ func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 			var lz := house.pos.y - oz
 			if lx >= 0.0 and lx < size and lz >= 0.0 and lz < size:
 				_props.add_house(pb, house, Vector3(lx, house.y, lz))
+
+	# ...and inside a single town cell (same grid)
+	var town := gen.town_at(ox + size * 0.5, oz + size * 0.5)
+	if town != null:
+		_town_builder.add_chunk(pb, town, Vector2(ox, oz), size, lod)
 
 	return {
 		"key": key,

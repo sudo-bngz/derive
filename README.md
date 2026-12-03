@@ -1,7 +1,8 @@
 # Dérive
 
 An infinite, procedural landscape to drift through on a Meta Quest 2: plains,
-forests, lakes, mountain ranges with snow, and small villages. There is no
+forests, lakes, mountain ranges with snow, villages, and towns with streets,
+traffic and passers-by. There is no
 goal other than walking and looking.
 
 Built with Godot 4.7 and OpenXR, written entirely in GDScript. No assets, no
@@ -37,7 +38,8 @@ To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 | A button               | Toggle flying                     |
 | Right stick up/down    | Up / down while flying            |
 
-Houses, tree trunks and stones block you. In lakes you wade with your head above the
+Houses, buildings, tree trunks and stones block you. In lakes you wade with your
+head above the
 water.
 
 ## Documentation
@@ -47,6 +49,7 @@ water.
 | [docs/quest-setup.md](docs/quest-setup.md) | Running on a computer, exporting to the Quest 2, performance tuning, troubleshooting |
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
+| [docs/towns.md](docs/towns.md) | Towns: street layout, buildings, street furniture, moving cars and walkers |
 | [docs/roadmap.md](docs/roadmap.md) | What is missing and how it could be built |
 
 ## Project layout
@@ -59,6 +62,8 @@ scripts/
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail
   props.gd             Low-poly tree and house geometry; loads the stones
+  town.gd              Streets, buildings, street furniture, parked cars
+  town_life.gd         Moving cars and walkers
   player.gd            VR rig, locomotion, desktop fallback, collisions
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)

@@ -5,6 +5,7 @@ extends Node3D
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Player := preload("res://scripts/player.gd")
+const TownLife := preload("res://scripts/town_life.gd")
 
 const HORIZON := Color(0.74, 0.83, 0.90)
 const RECENTER_DISTANCE := 2048.0
@@ -20,6 +21,7 @@ var gen: WorldGen
 var terrain: Terrain
 var player: Player
 var water: MeshInstance3D
+var town_life: TownLife
 
 
 func _ready() -> void:
@@ -43,6 +45,11 @@ func _ready() -> void:
 	player.place(spawn_pos, spawn_look)
 
 	_build_water()
+
+	town_life = TownLife.new()
+	town_life.name = "TownLife"
+	town_life.setup(gen, terrain)
+	add_child(town_life)
 	print("Dérive: seed %d, XR %s, start at %s" % [world_seed, "on" if xr_active else "off (desktop mode)", spawn_pos])
 
 
@@ -127,6 +134,7 @@ func _process(delta: float) -> void:
 
 	var head := player.head_position()
 	terrain.update(head)
+	town_life.update(player.world_position())
 	water.position = Vector3(snappedf(head.x, 64.0), WorldGen.WATER_LEVEL, snappedf(head.z, 64.0))
 
 
