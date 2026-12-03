@@ -1,0 +1,38 @@
+// Dérive: music for the city.
+//
+// More pulse than in the country, but still calm: a round bass, a marimba
+// line, a soft kick and ticks, a pad. Every seed is another piece.
+
+work City {
+  let m    = meter(floor(~between(88, 100)), bars: 28)
+  let mode = choose { "dorian" | "minor" | "mixolydian" }
+  let prog = chords("functional", key: choose { "C3" | "D3" | "F3" | "A3" }, scale: mode, bars: m, tension: ~between(0.3, 0.6))
+
+  let pad = synth {
+    let env = adsr(attack: 1.5, decay: 0.8, sustain: 0.75, release: 2.5)
+    chorus(lowpass(saw() + saw(note.freq * ~around(1.006, 0.002)), cutoff: 700 + 500 * sine(~between(0.05, 0.1)), resonance: 0.25)) * env * 0.45
+  }
+  let bass = synth {
+    let env  = adsr(attack: 0.006, decay: 0.25, sustain: 0.5, release: 0.15)
+    let snap = perc(release: ~between(0.15, 0.3))
+    drive(lowpass(saw() + sine(note.freq / 2), cutoff: 110 + 1300 * snap, resonance: 0.4) * env, amount: 0.2)
+  }
+  let kick = synth {
+    sine(48 + 110 * perc(release: 0.05)) * perc(attack: 0.002, release: 0.28)
+  }
+
+  let swing = ~between(0.52, 0.6)
+  let hats  = steps(16, density: 0.2 + 0.4 * lfo(3), bars: m, y: 0.5)
+  let line  = euclid(choose { 5 | 7 | 9 }, 16, rotate: choose { 0 | 2 | 3 }, bars: m)
+
+  let music = [
+    drone(clouds(scale: 2) * 0.3 + 0.6, voices: 4, instrument: pad, harmony: prog, gain: 0.6),
+    notes(steps(choose { "X.....x.X..x...." | "X..x....X.....x." | "X.......X..x..x." }, bars: m, y: 0.97),
+          instrument: bass, harmony: prog, key: prog.key / 2, tempo: m.tempo, gain: 0.6),
+    arp(prog, line, mode: choose { "up" | "updown" | "converge" }, octaves: 2, gate: 0.6,
+        instrument: choose { "marimba" | "kalimba" }, swing: swing, gain: 0.55),
+    notes(steps("X.......x.......", bars: m, y: 0.5), instrument: kick, key: 110, tempo: m.tempo, gain: 0.55),
+    notes(hats, instrument: "tick", tempo: m.tempo, swing: swing, humanize: 0.3, gain: 0.15),
+  ]
+  render sound(music, duration: m.length, room: 0.4, echo: 0.2)
+}

@@ -8,6 +8,7 @@ const Player := preload("res://scripts/player.gd")
 const TownLife := preload("res://scripts/town_life.gd")
 const Interiors := preload("res://scripts/interiors.gd")
 const WorldMap := preload("res://scripts/map.gd")
+const Audio := preload("res://scripts/audio.gd")
 
 const HORIZON := Color(0.74, 0.83, 0.90)
 const RECENTER_DISTANCE := 2048.0
@@ -18,6 +19,10 @@ const RECENTER_DISTANCE := 2048.0
 @export_range(5, 16) var view_radius := 10
 ## Real-time sun shadows are too expensive on a Quest 2; fine on a computer.
 @export var sun_shadows := false
+## Overall loudness of the game, 0 to 1.
+@export_range(0.0, 1.0) var sound_volume := 0.8
+## Loudness of the music alone, 0 to 1. 0 turns the music off.
+@export_range(0.0, 1.0) var music_volume := 0.6
 
 var gen: WorldGen
 var terrain: Terrain
@@ -26,6 +31,7 @@ var water: MeshInstance3D
 var town_life: TownLife
 var interiors: Interiors
 var world_map: WorldMap
+var audio: Audio
 var _env: Environment
 var _sun: DirectionalLight3D
 
@@ -67,6 +73,13 @@ func _ready() -> void:
 	world_map.name = "Map"
 	world_map.setup(gen)
 	player.attach_map(world_map)
+
+	audio = Audio.new()
+	audio.name = "Audio"
+	audio.volume = sound_volume
+	audio.music_volume = music_volume
+	audio.setup(gen, player, interiors)
+	add_child(audio)
 	print("Dérive: seed %d, XR %s, start at %s" % [world_seed, "on" if xr_active else "off (desktop mode)", spawn_pos])
 
 
@@ -142,6 +155,7 @@ func _build_water() -> void:
 func _process(delta: float) -> void:
 	player.step(delta)
 	interiors.update(delta)
+	audio.update(delta)
 	if interiors.active:
 		# indoors the outside world is hidden and stands still
 		world_map.update(Vector2(interiors.entrance_position()), player.heading())
