@@ -24,6 +24,20 @@ const TOWN_SINK := 0.35         # the terrain is lowered this much under a town
 const TOWN_FLAT := 16.0         # flat margin around a town, then...
 const TOWN_BLEND := 70.0        # ...distance over which the land returns to natural
 
+## Cities: one candidate per city cell (6 x 6 village cells).
+const CITY_CELL := 3840.0
+const CITY_CHANCE := 0.3
+const CITY_BLEND := 220.0
+const CITY_CLEARING := 440.0    # mountains fade out this close to a city
+
+## Country roads between towns and cities.
+const ROAD_REACH := 4200.0      # longest link between two settlements
+const ROAD_STEP := 32.0         # length of one stretch of road
+const ROAD_HALF := 3.5          # half width of the asphalt
+const ROAD_SINK := 0.3          # the terrain mesh is this much below the road
+const ROAD_BANK := 22.0         # where the roadside rejoins the natural ground
+const ROAD_MARGIN := 48.0
+
 const TREE_CELLS := 12          # tree grid cells along one chunk side
 const TREE_CELL := CHUNK_SIZE / TREE_CELLS
 const TREELINE := 125.0
@@ -57,6 +71,11 @@ const WALL_COLORS := [
 const TOWN_WALLS := [
 	Color(0.87, 0.83, 0.74), Color(0.80, 0.77, 0.70), Color(0.90, 0.88, 0.82),
 	Color(0.83, 0.74, 0.60), Color(0.74, 0.70, 0.66), Color(0.72, 0.50, 0.40),
+]
+const TOWER_COLORS := [
+	Color(0.42, 0.50, 0.58), Color(0.30, 0.36, 0.42), Color(0.62, 0.58, 0.52),
+	Color(0.52, 0.42, 0.34), Color(0.70, 0.72, 0.74), Color(0.24, 0.34, 0.38),
+	Color(0.58, 0.46, 0.40), Color(0.36, 0.42, 0.52),
 ]
 const SHOP_COLORS := [
 	Color(0.12, 0.30, 0.22), Color(0.48, 0.12, 0.16), Color(0.12, 0.20, 0.42),
@@ -96,10 +115,17 @@ class Building:
 	var shop: bool
 	var shop_color: Color
 	var plate: bool           # carries a street name plate
+	var tower: bool = false   # more than 8 floors: drawn as a high-rise
+	var tiers: int = 1        # a tower steps back this many times
+	var spire: bool = false
 
 
 class Block:
 	var id: Vector2i          # unique in the world, used for hashing
+	var ix: int               # column and row in the town's grid
+	var iz: int
+	var core: float = 0.0     # 0 = low-rise, 1 = the heart of a city
+	var fountain: bool = true # parks only
 	var center: Vector2       # absolute x/z
 	var half: Vector2         # half extents, sidewalks included
 	var park: bool
@@ -117,7 +143,31 @@ class Town:
 	var nx: int               # blocks along x
 	var nz: int               # blocks along z
 	var block_size: Vector2
-	var blocks: Array[Block] = []   # row by row: index = j * nx + i
+	var city: bool = false
+	var blend: float          # distance over which the land returns to natural
+	var key: Vector3i         # (0 town / 1 city, cell x, cell z)
+	var id_base: Vector2i
+	var park_from := Vector2i(-1, -1)   # cities: block range of the large park
+	var park_to := Vector2i(-1, -1)
+	var block_cache := {}     # j * nx + i -> Block, filled on demand
+	var roads: Array[Road] = []
+	var roads_ready: bool = false
+
+
+class Road:
+	var pts := PackedVector2Array()     # centre line
+	var hs := PackedFloat32Array()      # road height at each point
+	var perp := PackedVector2Array()    # unit vector across the road
+
+
+## The stretches of road near one village cell, as parallel arrays.
+class RoadBits:
+	var a := PackedVector2Array()
+	var b := PackedVector2Array()
+	var ha := PackedFloat32Array()
+	var hb := PackedFloat32Array()
+	var pa := PackedVector2Array()
+	var pb := PackedVector2Array()
 
 
 class TreeSpot:
@@ -153,6 +203,9 @@ var _n_moist: FastNoiseLite
 
 var _villages := {}
 var _towns := {}
+var _cities := {}
+var _roads := {}
+var _road_cells := {}
 var _village_mutex := Mutex.new()
 
 
@@ -192,14 +245,27 @@ func _rand(x: int, z: int, salt: int) -> float:
 
 ## 0 in lowlands, 1 in the heart of a mountain range.
 func mountain_mask(x: float, z: float) -> float:
-	return smoothstep(0.10, 0.48, _n_mount.get_noise_2d(x, z))
+	var m := smoothstep(0.10, 0.48, _n_mount.get_noise_2d(x, z))
+	if m > 0.0:
+		# Mountains make room for cities: a city is too large to wait for a
+		# naturally flat site, so ranges fade out as they approach one.
+		var c := _city(Vector2i(floori(x / CITY_CELL), floori(z / CITY_CELL)))
+		if c != null:
+			m *= smoothstep(30.0, CITY_CLEARING, town_distance(x, z, c))
+	return m
+
+
+## The land without its mountains: plains, hills and lake basins.
+func lowland_height(x: float, z: float) -> float:
+	var h := 7.0 + _n_cont.get_noise_2d(x, z) * 30.0
+	h += _n_hills.get_noise_2d(x, z) * 13.0
+	h += _n_detail.get_noise_2d(x, z) * 1.2
+	return h
 
 
 ## Terrain height before villages flatten it.
 func base_height(x: float, z: float) -> float:
-	var h := 7.0 + _n_cont.get_noise_2d(x, z) * 30.0
-	h += _n_hills.get_noise_2d(x, z) * 13.0
-	h += _n_detail.get_noise_2d(x, z) * 1.2
+	var h := lowland_height(x, z)
 	var m := mountain_mask(x, z)
 	if m > 0.0:
 		var ridge := 1.0 - absf(_n_ridge.get_noise_2d(x, z))
@@ -222,10 +288,16 @@ func _ground(x: float, z: float, for_mesh: bool) -> float:
 	var h := base_height(x, z)
 	var t := town_at(x, z)
 	if t != null:
-		return _town_ground(h, x, z, t, for_mesh)
-	var v := village_at(x, z)
-	if v != null:
-		h = _flatten(h, x, z, v)
+		if town_distance(x, z, t) <= 0.0:
+			return _town_ground(h, x, z, t, for_mesh)
+		h = _town_ground(h, x, z, t, for_mesh)
+	else:
+		var v := village_at(x, z)
+		if v != null:
+			h = _flatten(h, x, z, v)
+	var bits := road_bits(x, z)
+	if bits != null:
+		h = _road_ground(h, x, z, bits, for_mesh)
 	return h
 
 
@@ -291,7 +363,8 @@ func _flatten(h: float, x: float, z: float, v: Village) -> float:
 
 
 func _make_village(cx: int, cz: int) -> Village:
-	if town_at((cx + 0.5) * VILLAGE_CELL, (cz + 0.5) * VILLAGE_CELL) != null:
+	var cell_mid := Vector2((cx + 0.5) * VILLAGE_CELL, (cz + 0.5) * VILLAGE_CELL)
+	if _small_town(Vector2i(cx, cz)) != null or _near_city(cell_mid):
 		return null
 	if _rand(cx, cz, 11) > VILLAGE_CHANCE:
 		return null
@@ -356,16 +429,25 @@ func _make_village(cx: int, cz: int) -> Village:
 
 
 # ------------------------------------------------------------------ towns
+#
+# Two sizes share the Town class. Small towns live one per village cell
+# (640 m). Cities live one per city cell (3840 m, 6 x 6 village cells) and
+# push small towns and villages out of their surroundings.
 
 ## Hash for other scripts that decorate the world (same as the private one).
 func rand_at(x: int, z: int, salt: int) -> float:
 	return _rand(x, z, salt)
 
 
-## The town owning this position's cell, or null. Like villages, a town's
-## influence never leaves its cell.
+## The town or city whose ground this position belongs to, or null.
 func town_at(x: float, z: float) -> Town:
-	var cell := Vector2i(floori(x / VILLAGE_CELL), floori(z / VILLAGE_CELL))
+	var c := _city(Vector2i(floori(x / CITY_CELL), floori(z / CITY_CELL)))
+	if c != null and town_distance(x, z, c) < TOWN_FLAT + c.blend + 4.0:
+		return c
+	return _small_town(Vector2i(floori(x / VILLAGE_CELL), floori(z / VILLAGE_CELL)))
+
+
+func _small_town(cell: Vector2i) -> Town:
 	_village_mutex.lock()
 	if _towns.has(cell):
 		var cached: Town = _towns[cell]
@@ -377,6 +459,26 @@ func town_at(x: float, z: float) -> Town:
 	_towns[cell] = t
 	_village_mutex.unlock()
 	return t
+
+
+func _city(cell: Vector2i) -> Town:
+	_village_mutex.lock()
+	if _cities.has(cell):
+		var cached: Town = _cities[cell]
+		_village_mutex.unlock()
+		return cached
+	_village_mutex.unlock()
+	var t := _make_city(cell.x, cell.y)
+	_village_mutex.lock()
+	_cities[cell] = t
+	_village_mutex.unlock()
+	return t
+
+
+## True when a village cell centred on p would touch a city's surroundings.
+func _near_city(p: Vector2) -> bool:
+	var c := _city(Vector2i(floori(p.x / CITY_CELL), floori(p.y / CITY_CELL)))
+	return c != null and town_distance(p.x, p.y, c) < TOWN_FLAT + c.blend + VILLAGE_CELL * 0.75
 
 
 ## Distance to the town's street grid: negative inside, positive outside.
@@ -397,16 +499,33 @@ func block_at(x: float, z: float, t: Town) -> Block:
 		return null
 	if px - i * period_x < ROAD_WIDTH or pz - j * period_z < ROAD_WIDTH:
 		return null
-	return t.blocks[j * t.nx + i]
+	return get_block(t, i, j)
+
+
+## Block (i, j) of a town. Blocks are made the first time they are needed:
+## a city has hundreds of them and most are never visited.
+func get_block(t: Town, i: int, j: int) -> Block:
+	var index := j * t.nx + i
+	_village_mutex.lock()
+	if t.block_cache.has(index):
+		var cached: Block = t.block_cache[index]
+		_village_mutex.unlock()
+		return cached
+	_village_mutex.unlock()
+	var block := _make_block(t, i, j)
+	_village_mutex.lock()
+	t.block_cache[index] = block
+	_village_mutex.unlock()
+	return block
 
 
 func _town_ground(h: float, x: float, z: float, t: Town, for_mesh: bool) -> float:
 	var d := town_distance(x, z, t)
-	if d >= TOWN_FLAT + TOWN_BLEND:
+	if d >= TOWN_FLAT + t.blend:
 		return h
 	if d <= 0.0 and not for_mesh:
 		return t.h + (CURB if block_at(x, z, t) != null else 0.0)
-	var ground := lerpf(h, t.h, 1.0 - smoothstep(TOWN_FLAT, TOWN_FLAT + TOWN_BLEND, d))
+	var ground := lerpf(h, t.h, 1.0 - smoothstep(TOWN_FLAT, TOWN_FLAT + t.blend, d))
 	# Under the streets the terrain mesh is lowered, so it can never show
 	# through the road surface. Just outside, the town ends in a low step.
 	return ground - TOWN_SINK * (1.0 - smoothstep(6.0, 10.0, d))
@@ -414,6 +533,8 @@ func _town_ground(h: float, x: float, z: float, t: Town, for_mesh: bool) -> floa
 
 func _make_town(cx: int, cz: int) -> Town:
 	if _rand(cx, cz, 40) > TOWN_CHANCE:
+		return null
+	if _near_city(Vector2((cx + 0.5) * VILLAGE_CELL, (cz + 0.5) * VILLAGE_CELL)):
 		return null
 	# Centre in the middle 30 % of the cell: the largest town (125 m half
 	# width) plus its 86 m of flattened surroundings fits in the 224 m margin.
@@ -442,51 +563,112 @@ func _make_town(cx: int, cz: int) -> Town:
 		return null
 
 	var t := Town.new()
+	t.key = Vector3i(0, cx, cz)
+	t.id_base = Vector2i(cx * 8, cz * 8)
 	t.pos = Vector2(px, pz)
 	t.h = maxf(total / 9.0, 3.0)
 	t.half = half
 	t.nx = nx
 	t.nz = nz
 	t.block_size = bsize
-	for j in nz:
-		for i in nx:
-			t.blocks.append(_make_block(t, cx, cz, i, j))
+	t.blend = TOWN_BLEND
 	return t
 
 
-func _make_block(t: Town, cx: int, cz: int, i: int, j: int) -> Block:
+## A city: a street grid one to two kilometres across, with a core of
+## towers, a second cluster downtown and a large park.
+func _make_city(cx: int, cz: int) -> Town:
+	if _rand(cx, cz, 70) > CITY_CHANCE:
+		return null
+	# Centre in the middle 28 % of the cell: the largest city (925 m half
+	# width) plus the 440 m where mountains fade fits in the 1382 m margin.
+	var px := (cx + 0.36 + 0.28 * _rand(cx, cz, 71)) * CITY_CELL
+	var pz := (cz + 0.36 + 0.28 * _rand(cx, cz, 72)) * CITY_CELL
+	var nx := 14 + int(_rand(cx, cz, 73) * 7.0)
+	var nz := 22 + int(_rand(cx, cz, 74) * 13.0)
+	var bsize := Vector2(80.0, 44.0)
+	var half := Vector2(
+			nx * bsize.x + (nx + 1) * ROAD_WIDTH,
+			nz * bsize.y + (nz + 1) * ROAD_WIDTH) * 0.5
+
+	# Street level: the average of the land without mountains (they fade out
+	# around the city, see mountain_mask). Low parts are filled in, so a
+	# city next to a lake gets a waterfront.
+	var total := 0.0
+	for sz in range(-2, 3):
+		for sx in range(-2, 3):
+			total += lowland_height(px + sx * half.x * 0.5, pz + sz * half.y * 0.5)
+
+	var t := Town.new()
+	t.city = true
+	t.key = Vector3i(1, cx, cz)
+	t.id_base = Vector2i(cx * 64 + 7001, cz * 64 + 9001)
+	t.pos = Vector2(px, pz)
+	t.h = maxf(total / 25.0, 4.0)
+	t.half = half
+	t.nx = nx
+	t.nz = nz
+	t.block_size = bsize
+	t.blend = CITY_BLEND
+	t.park_from = Vector2i((nx >> 1) - 1, int(nz * 0.18))
+	t.park_to = Vector2i((nx >> 1) + 1, int(nz * 0.48))
+	return t
+
+
+func _make_block(t: Town, i: int, j: int) -> Block:
 	var block := Block.new()
-	block.id = Vector2i(cx * 8 + i, cz * 8 + j)
+	block.ix = i
+	block.iz = j
+	block.id = t.id_base + Vector2i(i, j)
 	var bi := block.id.x
 	var bj := block.id.y
 	block.half = t.block_size * 0.5
 	block.center = Vector2(
 			t.pos.x - t.half.x + ROAD_WIDTH + block.half.x + i * (t.block_size.x + ROAD_WIDTH),
 			t.pos.y - t.half.y + ROAD_WIDTH + block.half.y + j * (t.block_size.y + ROAD_WIDTH))
-	var central := i == (t.nx >> 1) and j == (t.nz >> 1)
-	block.park = central or _rand(bi, bj, 50) < 0.08
 	block.trees = _rand(bi, bj, 51) < 0.6
-	block.cars = int(_rand(bi, bj, 52) * 2.4)
-	block.walkers = 1 + int(_rand(bi, bj, 53) * 4.0)
 	block.phase = _rand(bi, bj, 54)
+
+	var tall := 0
+	if t.city:
+		# two clusters of towers: one below the park, one near the south end
+		var rel := (block.center - t.pos) / t.half
+		var midtown := Vector2(rel.x * 0.9, rel.y - 0.12).length()
+		var downtown := Vector2(rel.x * 1.2, rel.y - 0.72).length()
+		block.core = maxf(1.0 - smoothstep(0.0, 0.5, midtown), 0.8 * (1.0 - smoothstep(0.0, 0.3, downtown)))
+		var in_park := i >= t.park_from.x and i <= t.park_to.x and j >= t.park_from.y and j <= t.park_to.y
+		block.park = in_park or _rand(bi, bj, 50) < 0.03
+		block.fountain = (i + j) % 4 == 0 if in_park else true
+		block.cars = int(_rand(bi, bj, 52) * 2.7)
+		block.walkers = 1 + int(_rand(bi, bj, 53) * (3.0 + 4.0 * block.core))
+	else:
+		var central := i == (t.nx >> 1) and j == (t.nz >> 1)
+		block.park = central or _rand(bi, bj, 50) < 0.08
+		block.fountain = true
+		block.cars = int(_rand(bi, bj, 52) * 2.4)
+		block.walkers = 1 + int(_rand(bi, bj, 53) * 4.0)
+		tall = 1 if absi(i - (t.nx >> 1)) <= 1 and absi(j - (t.nz >> 1)) <= 1 else 0
 	if block.park:
 		return block
 
-	# A closed perimeter block: a row of buildings on the north and south
-	# streets, one building closing each end, a courtyard in the middle.
+	# Rows of buildings on the north and south streets. In a town the rows
+	# leave a courtyard, closed by one building at each end. In a city core
+	# the lots are wide and the two rows stand back to back.
 	var inner := block.half - Vector2(SIDEWALK, SIDEWALK)
-	var depth := minf(12.0, inner.y * 0.8)
-	var tall := 1 if absi(i - (t.nx >> 1)) <= 1 and absi(j - (t.nz >> 1)) <= 1 else 0
+	var dense := block.core > 0.3
+	var depth := inner.y if dense else minf(12.0, inner.y * 0.8)
+	var lot_min := 16.0 if dense else 8.0
+	var lot_max := 28.0 if dense else 14.0
 	for side in 2:
 		var x := -inner.x
 		var k := 0
 		while x < inner.x - 0.01:
 			var salt := 200 + side * 100 + k * 8
-			var w := lerpf(8.0, 14.0, _rand(bi, bj, salt))
-			if inner.x - (x + w) < 7.0:
+			var w := lerpf(lot_min, lot_max, _rand(bi, bj, salt))
+			if inner.x - (x + w) < lot_min - 1.0:
 				w = inner.x - x
 			var row_z := -inner.y + depth * 0.5 if side == 0 else inner.y - depth * 0.5
-			var b := _make_building(bi, bj, salt, tall)
+			var b := _make_building(bi, bj, salt, tall, t.city, block.core)
 			b.pos = block.center + Vector2(x + w * 0.5, row_z)
 			b.size = Vector3(w, b.size.y, depth)
 			b.facing = side
@@ -499,7 +681,7 @@ func _make_block(t: Town, cx: int, cz: int, i: int, j: int) -> Block:
 		for side in 2:
 			var end_depth := minf(10.0, inner.x * 0.4)
 			var end_x := -inner.x + end_depth * 0.5 if side == 0 else inner.x - end_depth * 0.5
-			var b := _make_building(bi, bj, 400 + side * 8, tall)
+			var b := _make_building(bi, bj, 400 + side * 8, tall, t.city, block.core)
 			b.pos = block.center + Vector2(end_x, 0.0)
 			b.size = Vector3(end_depth, b.size.y, gap)
 			b.facing = 2 + side
@@ -508,16 +690,258 @@ func _make_block(t: Town, cx: int, cz: int, i: int, j: int) -> Block:
 	return block
 
 
-func _make_building(bi: int, bj: int, salt: int, tall: int) -> Building:
+func _make_building(bi: int, bj: int, salt: int, tall: int, in_city: bool, core: float) -> Building:
 	var b := Building.new()
-	b.floors = 2 + int(_rand(bi, bj, salt + 1) * 3.0) + tall
-	b.size = Vector3(0.0, 3.6 + (b.floors - 1) * 3.0, 0.0)
-	b.wall_color = TOWN_WALLS[int(_rand(bi, bj, salt + 2) * TOWN_WALLS.size())]
+	if in_city:
+		var boost := core * core * (8.0 + 46.0 * _rand(bi, bj, salt + 6))
+		b.floors = 3 + int(_rand(bi, bj, salt + 1) * 4.0) + int(boost)
+	else:
+		b.floors = 2 + int(_rand(bi, bj, salt + 1) * 3.0) + tall
+	b.tower = b.floors > 8
+	b.size = Vector3(0.0, 3.6 + (b.floors - 1) * (3.4 if b.tower else 3.0), 0.0)
 	b.mansard = _rand(bi, bj, salt + 3) < 0.55
-	b.shop = _rand(bi, bj, salt + 4) < 0.5
+	b.shop = not b.tower and _rand(bi, bj, salt + 4) < 0.5
 	b.shop_color = SHOP_COLORS[int(_rand(bi, bj, salt + 5) * SHOP_COLORS.size())]
 	b.plate = false
+	if b.tower:
+		b.wall_color = TOWER_COLORS[int(_rand(bi, bj, salt + 2) * TOWER_COLORS.size())]
+		b.tiers = 1 if b.floors < 14 else (2 if b.floors < 26 else 3)
+		b.spire = b.floors >= 30 and _rand(bi, bj, salt + 7) < 0.4
+	else:
+		b.wall_color = TOWN_WALLS[int(_rand(bi, bj, salt + 2) * TOWN_WALLS.size())]
 	return b
+
+
+# ------------------------------------------------------------------ roads
+#
+# Country roads link towns and cities. Two settlements are joined when they
+# are within ROAD_REACH of each other and no third one is closer to both
+# (a "relative neighbourhood graph"): every place is connected to its natural
+# neighbours and roads do not cross.
+
+## Every town and city whose centre is within `radius` of p.
+func _settlements_near(p: Vector2, radius: float) -> Array[Town]:
+	var out: Array[Town] = []
+	var r := int(ceil(radius / VILLAGE_CELL))
+	var c := Vector2i(floori(p.x / VILLAGE_CELL), floori(p.y / VILLAGE_CELL))
+	for dz in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var t := _small_town(c + Vector2i(dx, dz))
+			if t != null and t.pos.distance_to(p) <= radius:
+				out.append(t)
+	var rc := int(ceil(radius / CITY_CELL))
+	var cc := Vector2i(floori(p.x / CITY_CELL), floori(p.y / CITY_CELL))
+	for dz in range(-rc, rc + 1):
+		for dx in range(-rc, rc + 1):
+			var t := _city(cc + Vector2i(dx, dz))
+			if t != null and t.pos.distance_to(p) <= radius:
+				out.append(t)
+	return out
+
+
+## Roads leaving a settlement (each is shared with the settlement at its
+## other end).
+func roads_from(t: Town) -> Array[Road]:
+	_village_mutex.lock()
+	if t.roads_ready:
+		var cached := t.roads
+		_village_mutex.unlock()
+		return cached
+	_village_mutex.unlock()
+
+	var result: Array[Road] = []
+	var near := _settlements_near(t.pos, ROAD_REACH)
+	for other in near:
+		if other == t:
+			continue
+		var d := t.pos.distance_to(other.pos)
+		var blocked := false
+		for third in near:
+			if third == t or third == other:
+				continue
+			if t.pos.distance_to(third.pos) < d and other.pos.distance_to(third.pos) < d:
+				blocked = true
+				break
+		if blocked:
+			continue
+		var road := _road_between(t, other)
+		if road != null:
+			result.append(road)
+
+	_village_mutex.lock()
+	t.roads = result
+	t.roads_ready = true
+	_village_mutex.unlock()
+	return result
+
+
+func _road_between(a: Town, b: Town) -> Road:
+	# always build from the same end, so both ends get the same road
+	if b.key < a.key:
+		var swap := a
+		a = b
+		b = swap
+	var id := "%s|%s" % [a.key, b.key]
+	_village_mutex.lock()
+	if _roads.has(id):
+		var cached: Road = _roads[id]
+		_village_mutex.unlock()
+		return cached
+	_village_mutex.unlock()
+	var road := _make_road(a, b)
+	_village_mutex.lock()
+	_roads[id] = road
+	_village_mutex.unlock()
+	return road
+
+
+## Where a road toward `target` leaves the town: the end of the street that
+## points best at it. Returns [point on the town's edge, outward direction].
+func _town_exit(t: Town, target: Vector2) -> Array:
+	var d := target - t.pos
+	if absf(d.x) - t.half.x > absf(d.y) - t.half.y:
+		var side_x := 1.0 if d.x > 0.0 else -1.0
+		var period_z := t.block_size.y + ROAD_WIDTH
+		var north := t.pos.y - t.half.y
+		var row := clampi(roundi((target.y - north - ROAD_WIDTH * 0.5) / period_z), 0, t.nz)
+		return [Vector2(t.pos.x + side_x * t.half.x, north + ROAD_WIDTH * 0.5 + row * period_z), Vector2(side_x, 0.0)]
+	var side := 1.0 if d.y > 0.0 else -1.0
+	var period := t.block_size.x + ROAD_WIDTH
+	var west := t.pos.x - t.half.x
+	var k := clampi(roundi((target.x - west - ROAD_WIDTH * 0.5) / period), 0, t.nx)
+	return [Vector2(west + ROAD_WIDTH * 0.5 + k * period, t.pos.y + side * t.half.y), Vector2(0.0, side)]
+
+
+func _make_road(a: Town, b: Town) -> Road:
+	var exit_a := _town_exit(a, b.pos)
+	var exit_b := _town_exit(b, a.pos)
+	var p0: Vector2 = exit_a[0]
+	var n0: Vector2 = exit_a[1]
+	var p3: Vector2 = exit_b[0]
+	var n3: Vector2 = exit_b[1]
+	var dist := p0.distance_to(p3)
+	if dist < 40.0:
+		return null
+	# a smooth curve that leaves both towns straight out of a street
+	var reach := clampf(dist * 0.35, 40.0, 700.0)
+	var p1 := p0 + n0 * reach
+	var p2 := p3 + n3 * reach
+	var count := maxi(4, int(ceil(dist * 1.15 / ROAD_STEP)))
+	# plus a gentle wander, so long roads are not perfectly regular
+	var wander := minf(dist * 0.04, 70.0)
+	var waves := 1.0 + floorf(_rand(a.key.y * 31 + b.key.y, a.key.z * 31 + b.key.z, 80) * 2.0)
+	var phase := _rand(a.key.y * 31 + b.key.y, a.key.z * 31 + b.key.z, 81)
+	var across := (p3 - p0).normalized().orthogonal()
+
+	var road := Road.new()
+	for i in count + 1:
+		var u := float(i) / count
+		var p := p0.bezier_interpolate(p1, p2, p3, u)
+		var envelope := sin(PI * u)
+		p += across * (wander * envelope * envelope * sin(TAU * (u * waves + phase)))
+		if mountain_mask(p.x, p.y) > 0.45:
+			return null
+		road.pts.append(p)
+		# over a lake the road becomes a causeway
+		road.hs.append(maxf(base_height(p.x, p.y), WATER_LEVEL + 1.8))
+
+	# even out the height profile; both ends stay at street level
+	var last := count
+	road.hs[0] = a.h
+	road.hs[last] = b.h
+	for step in 12:
+		var smooth := road.hs.duplicate()
+		for i in range(1, last):
+			smooth[i] = (road.hs[i - 1] + 2.0 * road.hs[i] + road.hs[i + 1]) * 0.25
+		road.hs = smooth
+
+	for i in count + 1:
+		var dir := (road.pts[mini(i + 1, last)] - road.pts[maxi(i - 1, 0)]).normalized()
+		road.perp.append(dir.orthogonal())
+	return road
+
+
+## The stretches of road in and around the village cell containing (x, z),
+## or null when there are none. Cached per cell.
+func road_bits(x: float, z: float) -> RoadBits:
+	var cell := Vector2i(floori(x / VILLAGE_CELL), floori(z / VILLAGE_CELL))
+	_village_mutex.lock()
+	if _road_cells.has(cell):
+		var cached: RoadBits = _road_cells[cell]
+		_village_mutex.unlock()
+		return cached
+	_village_mutex.unlock()
+	var bits := _make_road_bits(cell)
+	_village_mutex.lock()
+	_road_cells[cell] = bits
+	_village_mutex.unlock()
+	return bits
+
+
+func _make_road_bits(cell: Vector2i) -> RoadBits:
+	var lo := Vector2(cell.x, cell.y) * VILLAGE_CELL - Vector2(ROAD_MARGIN, ROAD_MARGIN)
+	var hi := Vector2(cell.x + 1, cell.y + 1) * VILLAGE_CELL + Vector2(ROAD_MARGIN, ROAD_MARGIN)
+	var mid := Vector2(cell.x + 0.5, cell.y + 0.5) * VILLAGE_CELL
+	var bits := RoadBits.new()
+	var seen := {}
+	for town in _settlements_near(mid, ROAD_REACH + VILLAGE_CELL):
+		for road in roads_from(town):
+			if seen.has(road):
+				continue
+			seen[road] = true
+			for i in road.pts.size() - 1:
+				var p := road.pts[i]
+				var q := road.pts[i + 1]
+				if maxf(p.x, q.x) < lo.x or minf(p.x, q.x) > hi.x:
+					continue
+				if maxf(p.y, q.y) < lo.y or minf(p.y, q.y) > hi.y:
+					continue
+				bits.a.append(p)
+				bits.b.append(q)
+				bits.ha.append(road.hs[i])
+				bits.hb.append(road.hs[i + 1])
+				bits.pa.append(road.perp[i])
+				bits.pb.append(road.perp[i + 1])
+	if bits.a.is_empty():
+		return null
+	return bits
+
+
+## Distance to the nearest country road's centre line (INF when none near).
+func road_distance(x: float, z: float) -> float:
+	var bits := road_bits(x, z)
+	if bits == null:
+		return INF
+	var p := Vector2(x, z)
+	var best := INF
+	for i in bits.a.size():
+		var a := bits.a[i]
+		var ab := bits.b[i] - a
+		var u := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		best = minf(best, p.distance_squared_to(a + ab * u))
+	return sqrt(best)
+
+
+## Shapes the ground around a road: a flat bed under it, slightly lower than
+## the road surface, then a bank that joins the natural terrain.
+func _road_ground(h: float, x: float, z: float, bits: RoadBits, for_mesh: bool) -> float:
+	var p := Vector2(x, z)
+	var best := ROAD_BANK * ROAD_BANK
+	var road_h := 0.0
+	for i in bits.a.size():
+		var a := bits.a[i]
+		var ab := bits.b[i] - a
+		var u := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var d := p.distance_squared_to(a + ab * u)
+		if d < best:
+			best = d
+			road_h = lerpf(bits.ha[i], bits.hb[i], u)
+	if best >= ROAD_BANK * ROAD_BANK:
+		return h
+	var dist := sqrt(best)
+	if not for_mesh and dist <= ROAD_HALF:
+		return road_h
+	return lerpf(road_h - ROAD_SINK, h, smoothstep(ROAD_HALF + 2.0, ROAD_BANK, dist))
 
 
 # ------------------------------------------------------------------ trees
@@ -535,6 +959,8 @@ func tree_at(ix: int, iz: int) -> TreeSpot:
 		return null
 	var town := town_at(x, z)
 	if town != null and town_distance(x, z, town) < 14.0:
+		return null
+	if road_distance(x, z) < 7.5:
 		return null
 	var y := height(x, z)
 	if y < 1.8 or y > TREELINE:
@@ -577,6 +1003,8 @@ func stone_at(ix: int, iz: int) -> StoneSpot:
 		return null
 	var town := town_at(x, z)
 	if town != null and town_distance(x, z, town) < 12.0:
+		return null
+	if road_distance(x, z) < 7.5:
 		return null
 	var y := height(x, z)
 	if y < 1.2:
@@ -635,11 +1063,26 @@ func stone_at(ix: int, iz: int) -> StoneSpot:
 ## A pleasant place to start: at the edge of the town nearest to the world
 ## origin, or failing that just outside the nearest village, looking at it. Returns [position: Vector2, look_at: Vector2].
 func find_spawn() -> Array:
+	# a city within reach: start on an avenue among the towers, facing north
+	var best_city: Town = null
+	var best_city_d := INF
+	for cz in range(-2, 2):
+		for cx in range(-2, 2):
+			var c := _city(Vector2i(cx, cz))
+			if c != null and c.pos.length() < best_city_d:
+				best_city = c
+				best_city_d = c.pos.length()
+	if best_city != null:
+		var avenue_x := best_city.pos.x - best_city.half.x + ROAD_WIDTH * 0.5
+		avenue_x += (best_city.nx >> 1) * (best_city.block_size.x + ROAD_WIDTH)
+		var start := Vector2(avenue_x, best_city.pos.y + best_city.half.y * 0.42)
+		return [start, Vector2(avenue_x, best_city.pos.y)]
+
 	var best_town: Town = null
 	var best_town_d := INF
 	for cz in range(-6, 7):
 		for cx in range(-6, 7):
-			var t := town_at((cx + 0.5) * VILLAGE_CELL, (cz + 0.5) * VILLAGE_CELL)
+			var t := _small_town(Vector2i(cx, cz))
 			if t != null and t.pos.length() < best_town_d:
 				best_town = t
 				best_town_d = t.pos.length()

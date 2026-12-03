@@ -92,7 +92,7 @@ frame time) with the game running in the headset from the editor.
 
 | Symptom | Likely cause |
 |---------|--------------|
-| Script error at start-up | The project has not been run in Godot yet; open Debugger > Errors and fix or report the line |
+| Script error at start-up | Check the Godot version (4.7 or later), then open Debugger > Errors and report the line |
 | Game opens flat in a window inside the headset | XR Mode is not OpenXR in the export preset |
 | Black screen in the headset | Meta / Khronos entry not enabled under XR Features |
 | Headset not listed for deploy | Developer mode off, or the USB debugging prompt was not accepted |

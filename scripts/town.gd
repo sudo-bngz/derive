@@ -178,8 +178,13 @@ func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, 
 
 	# Road surface, one tile per block (the block plus the roads on its west
 	# and north), with a low wall where the town ends.
-	for j in town.nz + 1:
-		for i in town.nx + 1:
+	# only the part of the grid this chunk can touch
+	var i0 := clampi(floori((origin.x - west) / period.x) - 1, 0, town.nx)
+	var i1 := clampi(floori((origin.x + size - west) / period.x) + 1, 0, town.nx)
+	var j0 := clampi(floori((origin.y - north) / period.y) - 1, 0, town.nz)
+	var j1 := clampi(floori((origin.y + size - north) / period.y) + 1, 0, town.nz)
+	for j in range(j0, j1 + 1):
+		for i in range(i0, i1 + 1):
 			var ax0 := west + i * period.x
 			var az0 := north + j * period.y
 			var ax1 := minf(ax0 + period.x, east)
@@ -200,9 +205,12 @@ func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, 
 			if j == town.nz:
 				Props.quad(b, Vector3(x0, foot, z1), Vector3(x1, foot, z1), Vector3(x1, y, z1), Vector3(x0, y, z1), Vector3(0, 0, 1), PAVEMENT)
 
-	for block in town.blocks:
-		if _inside(block.center.x, block.center.y, origin, size):
-			_block(b, town, block, origin, lod)
+	for j in range(j0, mini(j1, town.nz - 1) + 1):
+		for i in range(i0, mini(i1, town.nx - 1) + 1):
+			var bx := west + WorldGen.ROAD_WIDTH + town.block_size.x * 0.5 + i * period.x
+			var bz := north + WorldGen.ROAD_WIDTH + town.block_size.y * 0.5 + j * period.y
+			if _inside(bx, bz, origin, size):
+				_block(b, town, gen.get_block(town, i, j), origin, lod)
 
 
 func _inside(x: float, z: float, origin: Vector2, size: float) -> bool:
@@ -227,6 +235,9 @@ func _block(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, origin: Ve
 # -------------------------------------------------------------- buildings
 
 func _building(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> void:
+	if bld.tower:
+		_tower(b, bld, base, lod)
+		return
 	var w := bld.size.x
 	var h := bld.size.y
 	var d := bld.size.z
@@ -286,6 +297,98 @@ func _building(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) ->
 		face_quad(b, wall + along * (-facade_w * 0.5 + 0.9) + Vector3(0.0, 3.1, 0.0) + out * 0.04, n, 0.75, 0.45, PLATE)
 
 
+## A high-rise: one to three tiers stepping back, ribbons of glass running
+## up every side, a glazed lobby on the street and sometimes a spire.
+func _tower(b: Props.Buf, bld: WorldGen.Building, base: Vector3, lod: int) -> void:
+	var w := bld.size.x
+	var h := bld.size.y
+	var d := bld.size.z
+	var glass := bld.wall_color.darkened(0.55)
+	var step := minf(w, d) * 0.14
+	var y0 := -0.6
+	for k in bld.tiers:
+		var y1 := h
+		if bld.tiers == 2:
+			y1 = h * (0.7 if k == 0 else 1.0)
+		elif bld.tiers == 3:
+			y1 = h * (0.55 if k == 0 else (0.82 if k == 1 else 1.0))
+		var tw := w - 2.0 * step * k
+		var td := d - 2.0 * step * k
+		Props.box(b, base + Vector3(0.0, y0, 0.0), Vector3(tw, y1 - y0, td), bld.wall_color, true)
+		if lod <= 1:
+			var from := 4.6 if k == 0 else y0 + 0.8
+			var ribbon_h := y1 - 1.0 - from
+			if ribbon_h > 2.0:
+				for side in 4:
+					var n: Vector2 = SIDE_N[side]
+					var facade_w := tw if side % 2 == 0 else td
+					var reach := (td if side % 2 == 0 else tw) * 0.5 + 0.06
+					var out := Vector3(n.x, 0.0, n.y)
+					var along := Vector3(-n.y, 0.0, n.x)
+					var bays := maxi(2, int(facade_w / 3.4))
+					var bay_w := facade_w / bays
+					for bay in bays:
+						var offset := -facade_w * 0.5 + (bay + 0.5) * bay_w
+						face_quad(b, base + out * reach + along * offset + Vector3(0.0, from + ribbon_h * 0.5, 0.0),
+								n, bay_w * 0.58, ribbon_h, glass)
+		y0 = y1
+	if bld.spire:
+		var top_w := minf(w, d) - 2.0 * step * (bld.tiers - 1)
+		Props.cone(b, base + Vector3(0.0, h, 0.0), top_w * 0.22, h * 0.16, 4, PI * 0.25, ZINC)
+	if lod <= 1:
+		# lobby on the street side
+		var n: Vector2 = SIDE_N[0] if bld.facing == 0 else SIDE_N[2]
+		var out := Vector3(n.x, 0.0, n.y)
+		var wall := base + out * (d * 0.5 + 0.08)
+		face_quad(b, wall + Vector3(0.0, 2.0, 0.0), n, w - 2.4, 3.4, GLASS)
+		face_quad(b, wall + out * 0.03 + Vector3(0.0, 1.2, 0.0), n, 2.2, 2.4, DOOR)
+
+
+# ------------------------------------------------------------------- roads
+
+## Appends the country road stretches whose middle lies in this chunk.
+func add_roads(b: Props.Buf, bits: WorldGen.RoadBits, origin: Vector2, size: float, lod: int) -> void:
+	# Far chunks have a coarse ground that can cut through a thin road:
+	# there the road is drawn a little higher.
+	var lift := 0.0
+	if lod == 2:
+		lift = 0.5
+	elif lod >= 3:
+		lift = 1.2
+	var half := WorldGen.ROAD_HALF
+	for i in bits.a.size():
+		var a := bits.a[i]
+		var q := bits.b[i]
+		var mid := (a + q) * 0.5
+		if not _inside(mid.x, mid.y, origin, size):
+			continue
+		var ya := bits.ha[i] + lift
+		var yb := bits.hb[i] + lift
+		var la := a - origin
+		var lb := q - origin
+		var pa := bits.pa[i] * half
+		var pb := bits.pb[i] * half
+		Props.quad(b,
+				Vector3(la.x - pa.x, ya, la.y - pa.y), Vector3(la.x + pa.x, ya, la.y + pa.y),
+				Vector3(lb.x + pb.x, yb, lb.y + pb.y), Vector3(lb.x - pb.x, yb, lb.y - pb.y),
+				Vector3.UP, ASPHALT)
+		if lod <= 1:
+			# three dashes of centre line per stretch
+			var along := lb - la
+			var across := along.normalized().orthogonal() * 0.08
+			for k in 3:
+				var u0 := 0.08 + k * 0.33
+				var u1 := u0 + 0.17
+				var s0 := la + along * u0
+				var s1 := la + along * u1
+				var h0 := lerpf(ya, yb, u0) + 0.04
+				var h1 := lerpf(ya, yb, u1) + 0.04
+				Props.quad(b,
+						Vector3(s0.x - across.x, h0, s0.y - across.y), Vector3(s0.x + across.x, h0, s0.y + across.y),
+						Vector3(s1.x + across.x, h1, s1.y + across.y), Vector3(s1.x - across.x, h1, s1.y - across.y),
+						Vector3.UP, MARKING)
+
+
 # ------------------------------------------------------------------- park
 
 func _park(b: Props.Buf, block: WorldGen.Block, c: Vector3, lod: int) -> void:
@@ -293,12 +396,12 @@ func _park(b: Props.Buf, block: WorldGen.Block, c: Vector3, lod: int) -> void:
 	Props.box(b, c, Vector3(lawn.x * 2.0, 0.10, lawn.y * 2.0), LAWN, true)
 	var top := c + Vector3(0.0, 0.10, 0.0)
 
-	# fountain
-	ring(b, top, 3.2, 0.55, 10, STONE)
-	ring(b, top, 2.9, 0.55, 10, STONE.darkened(0.15))
-	flat_disc(b, top + Vector3(0.0, 0.42, 0.0), 2.9, 10, WATER)
-	Props.box(b, top, Vector3(0.5, 1.5, 0.5), STONE, true)
-	Props.cone(b, top + Vector3(0.0, 1.5, 0.0), 0.55, 0.5, 4, PI * 0.25, STONE.darkened(0.1))
+	if block.fountain:
+		ring(b, top, 3.2, 0.55, 10, STONE)
+		ring(b, top, 2.9, 0.55, 10, STONE.darkened(0.15))
+		flat_disc(b, top + Vector3(0.0, 0.42, 0.0), 2.9, 10, WATER)
+		Props.box(b, top, Vector3(0.5, 1.5, 0.5), STONE, true)
+		Props.cone(b, top + Vector3(0.0, 1.5, 0.0), 0.55, 0.5, 4, PI * 0.25, STONE.darkened(0.1))
 
 	if lod <= 2:
 		var count := 7 + int(gen.rand_at(block.id.x, block.id.y, 60) * 7.0)
@@ -306,7 +409,7 @@ func _park(b: Props.Buf, block: WorldGen.Block, c: Vector3, lod: int) -> void:
 			var rx := gen.rand_at(block.id.x, block.id.y, 61 + k * 4) * 2.0 - 1.0
 			var rz := gen.rand_at(block.id.x, block.id.y, 62 + k * 4) * 2.0 - 1.0
 			var p := Vector2(rx * (lawn.x - 2.0), rz * (lawn.y - 2.0))
-			if p.length() < 6.5:
+			if block.fountain and p.length() < 6.5:
 				continue
 			var spot := WorldGen.TreeSpot.new()
 			spot.kind = WorldGen.BROADLEAF
@@ -316,7 +419,7 @@ func _park(b: Props.Buf, block: WorldGen.Block, c: Vector3, lod: int) -> void:
 			spot.tint = k % 3
 			_props.add_tree(b, spot, top + Vector3(p.x, -0.1, p.y), lod == 2)
 
-	if lod <= 1:
+	if lod <= 1 and block.fountain:
 		for side in 4:
 			var n: Vector2 = SIDE_N[side]
 			var at := top + Vector3(n.x, 0.0, n.y) * 5.2
@@ -398,9 +501,9 @@ func _street_side(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, c: V
 	# Centre line of the road. A road between two blocks belongs to the block
 	# on its south or east; the town's last row and column add the outer ones.
 	var owns := side == 0 or side == 3
-	if side == 1 and posmod(block.id.x, 8) == town.nx - 1:
+	if side == 1 and block.ix == town.nx - 1:
 		owns = true
-	if side == 2 and posmod(block.id.y, 8) == town.nz - 1:
+	if side == 2 and block.iz == town.nz - 1:
 		owns = true
 	if owns:
 		s = -half_len + 1.0

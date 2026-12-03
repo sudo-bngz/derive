@@ -1,11 +1,12 @@
-# Towns
+# Towns, cities and roads
 
-Towns are the second kind of settlement, next to villages. A town is a small
-street grid with closed blocks of buildings, a park, street furniture, parked
-cars, and cars and people that move.
+Besides villages, the world has **towns** (a few blocks), **cities** (one to
+two kilometres of streets with a core of towers) and **country roads** that
+link them. All of it is computed from the seed; nothing is stored.
 
-Like the rest of Dérive, a town is computed from the seed and nothing is
-stored. Like the rest of the project, **this has not been run in Godot yet**.
+![A city seen from the air](city-skyline.jpg)
+
+This runs in Godot 4.7.2 in desktop mode. It has not been tried on a headset.
 
 ## Where towns appear
 
@@ -18,9 +19,74 @@ Towns use the same 640 m cell grid as villages (`world_gen.gd`,
 3. The site is rejected in the mountains, if any of nine sample points is
    under 1.5 m (water), or if they differ by more than 22 m.
 
-With the default seed that gives about one town per 5 km² and one village per
-2.6 km². The nearest town is about 450 m from the world origin, and the game
-now starts at its southern edge, looking up a street.
+With the default seed that gives about one town per 6 km² and one village per
+2.6 km².
+
+## Cities
+
+A city is a town at another scale (`_make_city()` in `world_gen.gd`). It uses
+the same streets, sidewalks, furniture, traffic and walkers; what changes is
+the size and the buildings.
+
+![An avenue in the city core](city-avenue.jpg)
+
+| | Town | City |
+|---|------|------|
+| Grid | 3-4 by 2-4 blocks | 14-20 by 22-34 blocks |
+| Size | up to 250 m | 1.2 to 1.85 km |
+| Blocks | 42-50 m by 36-46 m | 80 m by 44 m |
+| Cell | one per 640 m cell | one candidate per 3840 m cell, 30 % chance |
+| Buildings | 2 to 5 floors | 3 to about 60 floors |
+
+- **Two clusters of towers**: a large one south of the park and a smaller one
+  near the southern end. Height falls off with the distance to them, down to
+  3-6 floors at the edges.
+- **Towers** (more than 8 floors) step back once or twice as they rise, have
+  ribbons of glass on every side, a glazed lobby, and sometimes a spire. In
+  the core, blocks have fewer, wider lots and no courtyard.
+- **A large park**: three blocks wide, running over about 30 % of the city's
+  length. Its blocks are lawns with trees; one in four has a fountain.
+- **Mountains make room**: a city is too large to wait for a naturally flat
+  site, so mountain ranges fade out within 440 m of one (`mountain_mask()`).
+  The city sits at the average height of the land around it; low parts are
+  filled in, so a city next to a lake gets a waterfront.
+- Villages and small towns keep out of a city's surroundings.
+
+With the default seed there is one city per 66 km² on average; the nearest is
+2.5 km from the world origin, and the game starts on one of its avenues.
+
+Blocks are created the first time something needs them (`get_block()`), since
+a city has several hundred and most are never visited. Only the blocks around
+the player have moving cars (2 by 3 blocks each way) and walkers (1 by 2).
+
+Measured in the city with the default view distance, in desktop mode: 80 000
+to 130 000 triangles and 230 to 260 draw calls per frame. That is untested on
+the Quest 2; if it is too much, lower `view_radius` first.
+
+## Country roads
+
+![A road between two towns](road.jpg)
+
+Roads link towns and cities (`roads_from()` in `world_gen.gd`).
+
+- **Which places are linked**: two settlements are joined when they are less
+  than 4.2 km apart and no third settlement is closer to both of them. Every
+  place is connected to its natural neighbours, and roads do not cross.
+- **The route** leaves each town straight out of the street that points best
+  at the other one, then follows a smooth curve with a slight wander. A route
+  that would cross a mountain range is dropped.
+- **The profile** is the land's height along the route, evened out. Where the
+  route crosses a lake, the road stays 1.8 m above the water on a causeway.
+- **The ground** is reshaped around the road: a flat bed under the asphalt,
+  then a bank that rejoins the natural terrain 22 m away. Trees and stones
+  keep off it.
+- **The mesh** is a 7 m strip with a dashed centre line, cut into 32 m
+  stretches that go into each chunk's props surface. Far chunks draw it
+  slightly higher, because their coarse ground could cut through it.
+
+With the default seed: about 0.25 km of road per km², steepest grade 19 %.
+A few isolated towns have no road. Villages are not connected yet, and there
+is no traffic on country roads.
 
 ## Layout
 
@@ -44,8 +110,8 @@ now starts at its southern edge, looking up a street.
 - Buildings have 2 to 5 floors (taller near the centre), a zinc roof storey or
   a flat roof, windows on the street side, and half of them a shop front with
   an awning.
-- The central block is always a park (lawn, trees, benches, a fountain), and
-  a few other blocks are too.
+- In a town the central block is always a park (lawn, trees, benches, a
+  fountain), and a few other blocks are too.
 
 The whole town sits at one height. The terrain mesh is lowered 35 cm under
 it, so the ground can never show through the road, and the town ends in a low
@@ -77,7 +143,7 @@ contains its centre. Detail depends on the chunk's level:
 | Level | Drawn |
 |-------|-------|
 | 0 and 1 | Everything |
-| 2 | Roads, sidewalks, buildings without windows, park trees (simplified) |
+| 2 | Roads, sidewalks, buildings and towers without windows, park trees (simplified) |
 | 3 | Roads, sidewalks, building volumes |
 
 ## What moves
@@ -93,8 +159,8 @@ each one loops around a block, and its position is a function of the clock.
   the other way, at slightly different speeds. A block has 1 to 4.
 
 They are drawn with `MultiMesh`: one draw call for all cars (each tinted with
-its own colour) and one per kind of walker, five in total. Only the town the
-player is in or next to is animated.
+its own colour) and one per kind of walker, five in total. Only the blocks
+around the player are animated.
 
 Limits of this first version:
 
@@ -109,7 +175,12 @@ Limits of this first version:
 
 | To change | Edit |
 |-----------|------|
-| How common towns are | `TOWN_CHANCE` in `world_gen.gd` |
+| How common towns and cities are | `TOWN_CHANCE`, `CITY_CHANCE` in `world_gen.gd` |
+| City size and block shape | `nx`, `nz` and `bsize` in `_make_city()`. Keep the half width under 925 m, or enlarge `CITY_CELL` |
+| Skyline | The two clusters in `_make_block()`, and `boost` in `_make_building()` |
+| Tower colours | `TOWER_COLORS` in `world_gen.gd` |
+| How far roads reach | `ROAD_REACH` in `world_gen.gd` |
+| Road width and banks | `ROAD_HALF`, `ROAD_BANK`, `ROAD_SINK` in `world_gen.gd` |
 | Town size | `nx`, `nz` and `bsize` in `_make_town()`. Keep the half width under 125 m, or enlarge `VILLAGE_CELL` |
 | Road and sidewalk width | `ROAD_WIDTH`, `SIDEWALK` in `world_gen.gd`. `LANE` in `town_life.gd` assumes a 2 m parking lane and 3 m lanes |
 | Building heights | `_make_building()` in `world_gen.gd` |
