@@ -5,8 +5,8 @@ extends Node3D
 ## its position is a pure function of the clock, so there is no state to
 ## keep and the cost is a handful of transforms per frame.
 ##
-## Cars follow the lane next to their block's kerb, with the block on their
-## right. With right-hand traffic that is always the correct lane, every
+## Cars follow the lane next to their block's kerb (town_plan.gd's
+## `around`), with the block on their right. With right-hand traffic that is always the correct lane, every
 ## turn is a right turn around the block's corner, and the paths of cars
 ## from different blocks never cross.
 ##
@@ -17,11 +17,12 @@ const WorldGen := preload("res://scripts/world_gen.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Props := preload("res://scripts/props.gd")
 const Town := preload("res://scripts/town.gd")
+const TownPlan := preload("res://scripts/town_plan.gd")
 
 const MAX_CARS := 64
 const MAX_WALKERS := 40            # per kind of walker
-const CAR_RANGE := Vector2i(2, 3)  # blocks around the player with moving cars
-const WALKER_RANGE := Vector2i(1, 2)
+const CAR_RANGE := 190.0           # metres around the player with moving cars
+const WALKER_RANGE := 90.0         # and with walkers
 const CAR_SPEED := 7.0             # m/s, about 25 km/h
 const WALK_SPEED := 1.25
 const LANE := 3.5                  # lane centre, measured from the kerb
@@ -88,7 +89,7 @@ func _make_multimesh(buf: Props.Buf, mat: Material, count: int, tinted: bool) ->
 	node.multimesh = mm
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# instances move every frame: use a fixed, generous culling box instead
-	node.custom_aabb = AABB(Vector3(-1200.0, -5.0, -1200.0), Vector3(2400.0, 20.0, 2400.0))
+	node.custom_aabb = AABB(Vector3(-1500.0, -5.0, -1500.0), Vector3(3000.0, 20.0, 3000.0))
 	add_child(node)
 	return mm
 
@@ -100,7 +101,7 @@ func update(player: Vector2) -> void:
 		_show(0, [0, 0, 0, 0])
 		return
 
-	# this node sits at the town centre, at road level; instances are local
+	# this node sits at the town centre, at road level: the plan's own frame
 	var size := WorldGen.CHUNK_SIZE
 	position = Vector3(
 			town.pos.x - terrain.origin_chunk.x * size,
@@ -111,45 +112,36 @@ func update(player: Vector2) -> void:
 	_car_i = 0
 	_walker_i = [0, 0, 0, 0]
 	# only the blocks around the player are alive
-	var period := town.block_size + Vector2(WorldGen.ROAD_WIDTH, WorldGen.ROAD_WIDTH)
-	var here := Vector2i(
-			clampi(floori((player.x - (town.pos.x - town.half.x)) / period.x), 0, town.nx - 1),
-			clampi(floori((player.y - (town.pos.y - town.half.y)) / period.y), 0, town.nz - 1))
-	for j in range(maxi(here.y - CAR_RANGE.y, 0), mini(here.y + CAR_RANGE.y, town.nz - 1) + 1):
-		for i in range(maxi(here.x - CAR_RANGE.x, 0), mini(here.x + CAR_RANGE.x, town.nx - 1) + 1):
-			var with_walkers := absi(i - here.x) <= WALKER_RANGE.x and absi(j - here.y) <= WALKER_RANGE.y
-			_animate_block(town, gen.get_block(town, i, j), now, with_walkers)
+	var here := player - town.pos
+	for block in gen.blocks_near(town, here, CAR_RANGE):
+		_animate_block(block, now, here.distance_to(block.center) < WALKER_RANGE + block.radius)
 	_show(_car_i, _walker_i)
 
 
-func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with_walkers: bool) -> void:
-	var c := block.center - town.pos
-
-	var a := block.half.x + LANE
-	var b := block.half.y + LANE
-	var lap := loop_length(a, b, LANE)
-	for k in block.cars:
-		if _car_i >= MAX_CARS:
-			break
-		var s := fposmod((block.phase + float(k) / block.cars) * lap + now * CAR_SPEED, lap)
-		var at := loop_point(a, b, LANE, s)
-		var pos: Vector2 = at[0]
-		var dir: Vector2 = at[1]
-		_cars.set_instance_transform(_car_i, Transform3D(
-				Basis(Vector3.UP, atan2(dir.x, dir.y)),
-				Vector3(c.x + pos.x, 0.0, c.y + pos.y)))
-		var tint: Color = CAR_TINTS[posmod(block.id.x * 7 + block.id.y * 3 + k * 5, CAR_TINTS.size())]
-		_cars.set_instance_color(_car_i, tint)
-		_car_i += 1
-	if not with_walkers:
+func _animate_block(block: WorldGen.Block, now: float, with_walkers: bool) -> void:
+	# cars go around the block, in the lane next to its kerb
+	if block.cars > 0:
+		var lap := TownPlan.around_length(block.poly, LANE)
+		for k in block.cars:
+			if _car_i >= MAX_CARS:
+				break
+			var s := fposmod((block.phase + float(k) / block.cars) * lap + now * CAR_SPEED, lap)
+			var at := TownPlan.around(block.poly, LANE, s)
+			var pos: Vector2 = at[0]
+			var dir: Vector2 = at[1]
+			_cars.set_instance_transform(_car_i, Transform3D(
+					Basis(Vector3.UP, atan2(dir.x, dir.y)),
+					Vector3(pos.x, 0.0, pos.y)))
+			var tint: Color = CAR_TINTS[posmod(block.index * 7 + k * 5, CAR_TINTS.size())]
+			_cars.set_instance_color(_car_i, tint)
+			_car_i += 1
+	if not with_walkers or block.walk.size() < 3:
 		return
 
 	# walkers keep to the middle of the sidewalk
-	var wa := block.half.x - WorldGen.SIDEWALK * 0.5
-	var wb := block.half.y - WorldGen.SIDEWALK * 0.5
-	var walk_lap := loop_length(wa, wb, 1.0)
+	var walk_lap := TownPlan.perimeter(block.walk)
 	for k in block.walkers:
-		var kind := posmod(block.id.x + block.id.y * 3 + k, _walkers.size())
+		var kind := posmod(block.index + k, _walkers.size())
 		var slot: int = _walker_i[kind]
 		if slot >= MAX_WALKERS:
 			continue
@@ -158,7 +150,7 @@ func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with
 		var backward := k % 2 == 1
 		if backward:
 			s = walk_lap - s
-		var at := loop_point(wa, wb, 1.0, s)
+		var at := TownPlan.around(block.walk, 0.0, s)
 		var pos: Vector2 = at[0]
 		var dir: Vector2 = at[1]
 		if backward:
@@ -166,7 +158,7 @@ func _animate_block(town: WorldGen.Town, block: WorldGen.Block, now: float, with
 		var bob := absf(sin(now * 6.5 + k * 1.7 + block.phase * 9.0)) * 0.05
 		_walkers[kind].set_instance_transform(slot, Transform3D(
 				Basis(Vector3.UP, atan2(dir.x, dir.y)),
-				Vector3(c.x + pos.x, WorldGen.CURB + bob, c.y + pos.y)))
+				Vector3(pos.x, WorldGen.CURB + bob, pos.y)))
 		_walker_i[kind] = slot + 1
 
 
@@ -175,45 +167,3 @@ func _show(cars: int, walkers: Array) -> void:
 	for i in _walkers.size():
 		var count: int = walkers[i]
 		_walkers[i].visible_instance_count = count
-
-
-# ------------------------------------------------------------------- loop
-# A rounded rectangle with half extents (a, b) and corner radius r, travelled
-# clockwise when seen from above with north (-z) up: east along the north
-# side, south along the east side, and so on.
-
-static func loop_length(a: float, b: float, r: float) -> float:
-	return 4.0 * (a - r) + 4.0 * (b - r) + TAU * r
-
-
-## Returns [position: Vector2, direction: Vector2] at distance s along the loop.
-static func loop_point(a: float, b: float, r: float, s: float) -> Array:
-	var lx := 2.0 * (a - r)
-	var lz := 2.0 * (b - r)
-	var q := PI * r * 0.5
-	if s < lx:
-		return [Vector2(-(a - r) + s, -b), Vector2(1.0, 0.0)]
-	s -= lx
-	if s < q:
-		return _arc(Vector2(a - r, -(b - r)), r, -PI * 0.5 + s / r)
-	s -= q
-	if s < lz:
-		return [Vector2(a, -(b - r) + s), Vector2(0.0, 1.0)]
-	s -= lz
-	if s < q:
-		return _arc(Vector2(a - r, b - r), r, s / r)
-	s -= q
-	if s < lx:
-		return [Vector2((a - r) - s, b), Vector2(-1.0, 0.0)]
-	s -= lx
-	if s < q:
-		return _arc(Vector2(-(a - r), b - r), r, PI * 0.5 + s / r)
-	s -= q
-	if s < lz:
-		return [Vector2(-a, (b - r) - s), Vector2(0.0, -1.0)]
-	s -= lz
-	return _arc(Vector2(-(a - r), -(b - r)), r, PI + s / r)
-
-
-static func _arc(center: Vector2, r: float, angle: float) -> Array:
-	return [center + Vector2(cos(angle), sin(angle)) * r, Vector2(-sin(angle), cos(angle))]

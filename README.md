@@ -2,7 +2,8 @@
 
 An infinite, procedural landscape to drift through on a Meta Quest 2: plains,
 forests, lakes, mountain ranges with snow, villages, towns and cities with
-streets, traffic and passers-by, and roads between them. There is no
+avenues radiating from places, blocks of every shape, industry, traffic and passers-by, roads between them,
+buildings to enter, and sound. There is no
 goal other than walking and looking.
 
 Built with Godot 4.7 and OpenXR, written entirely in GDScript. No assets, no
@@ -23,8 +24,9 @@ Quest 2 are unverified.
 1. Install Godot 4.7 (standard build, not .NET).
 2. Import this folder (`project.godot`) and press Play.
 3. Without a headset the game starts in desktop mode: click to capture the
-   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly,
-   `M` for the map.
+   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly
+   (you fly where you look; `Space` / `C` go up / down), `M` or `Tab` for the
+   map.
 
 To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 
@@ -51,8 +53,9 @@ water.
 | [docs/quest-setup.md](docs/quest-setup.md) | Running on a computer, exporting to the Quest 2, performance tuning, troubleshooting |
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
-| [docs/towns.md](docs/towns.md) | Towns, cities and country roads: layout, buildings, street furniture, traffic and walkers |
-| [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls) and the map |
+| [docs/towns.md](docs/towns.md) | Towns, cities and country roads: street plans (places, radial avenues, polygon blocks), buildings, industry, street furniture, traffic and walkers |
+| [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls, factories) and the map |
+| [docs/sound.md](docs/sound.md) | Ambiences, footsteps and music, made with alea, and how to make them again |
 | [docs/roadmap.md](docs/roadmap.md) | What is missing and how it could be built |
 
 ## Project layout
@@ -65,13 +68,16 @@ scripts/
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail
   props.gd             Low-poly tree and house geometry; loads the stones
+  town_plan.gd         Street plan of a town: places, avenues, blocks, building lots
   town.gd              Streets, buildings, street furniture, parked cars
   town_life.gd         Moving cars and walkers
   interior.gd          Floor plans: rooms, walls, furniture, stairs
   interiors.gd         Entering and leaving buildings, changing floor
   map.gd               The map panel
+  audio.gd             Ambiences, footsteps, music
   player.gd            VR rig, locomotion, desktop fallback, collisions
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
+assets/audio/          Sounds and music, made with alea (*.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)
 ```
 

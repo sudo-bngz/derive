@@ -15,6 +15,9 @@ const Interior := preload("res://scripts/interior.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Player := preload("res://scripts/player.gd")
 
+## Emitted when the player goes through a door or changes floor.
+signal transition
+
 const DEPTH := 300.0
 const FADE_TIME := 0.22
 
@@ -118,6 +121,7 @@ func update(delta: float) -> void:
 
 
 func _after_fade(todo: Callable) -> void:
+	transition.emit()
 	_pending = todo
 	_fade_target = 1.0
 

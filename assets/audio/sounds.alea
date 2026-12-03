@@ -1,0 +1,83 @@
+// Dérive: footsteps, a door whoosh and four ambiences.
+//
+// Each `render sound` below writes one WAV file, in this order. build.sh
+// runs the work once per seed (every seed is another edition: the same
+// sounds, drawn again, a little different) and names the files for the game.
+//
+//   0 step on grass     1 step on a hard floor (street, road)
+//   2 step indoors      3 whoosh (going through a door)
+//   4 countryside       5 city       6 indoors       7 lake shore
+
+work Sounds {
+  // one event, a little after the start: a single hit (build.py trims the silence)
+  pattern hit = repeat 1 event(t: 0.1, x: 0.5, y: 0.5, size: 0.02, intensity: 1)
+
+  // grass: a soft brush of noise over a faint thud
+  let grass = synth {
+    let brush = bandpass(noise(), cutoff: ~between(700, 1300), resonance: 0.2) * perc(attack: 0.012, release: ~between(0.14, 0.22))
+    let thud  = sine(~between(55, 75) + 40 * perc(release: 0.04)) * perc(attack: 0.002, release: 0.11)
+    brush * 0.8 + thud * 0.35
+  }
+  // street: a short dry tap, with the heel's thump under it
+  let hard = synth {
+    let tap   = highpass(noise(), cutoff: ~between(1800, 3200), resonance: 0.2) * perc(attack: 0.001, release: ~between(0.04, 0.07))
+    let thump = sine(~between(85, 110) + 90 * perc(release: 0.02)) * perc(attack: 0.001, release: 0.10)
+    tap * 0.55 + thump * 0.6
+  }
+  // indoors: a knock on a wooden floor
+  let wood = synth {
+    let knock = sine(~between(130, 170) + 120 * perc(release: 0.015)) * perc(attack: 0.001, release: ~between(0.11, 0.17))
+    let click = lowpass(noise(), cutoff: 1400, resonance: 0.1) * perc(attack: 0.001, release: 0.05)
+    knock * 0.7 + click * 0.4
+  }
+  // a door: air moving, opening then closing
+  let air = synth {
+    let sweep = perc(attack: 0.28, release: 0.45)
+    bandpass(noise(), cutoff: 300 + 2200 * sweep, resonance: 0.45) * sweep
+  }
+
+  render sound(notes(hit, instrument: grass, key: 220), duration: 0.6, room: 0, echo: 0)
+  render sound(notes(hit, instrument: hard, key: 220), duration: 0.6, room: 0, echo: 0)
+  render sound(notes(hit, instrument: wood, key: 220), duration: 0.6, room: 0, echo: 0)
+  render sound(notes(hit, instrument: air, key: 220), duration: 1.2, room: 0.25, echo: 0)
+
+  // countryside: wind that comes and goes, and birds
+  let gusts = clouds(scale: 2) * (0.55 + 0.45 * lfo(3))
+  let chirp = synth {
+    let bend = perc(attack: 0.02, release: ~between(0.05, 0.10))
+    sine(note.freq * (1 + ~between(0.15, 0.4) * bend)) * perc(attack: 0.008, release: ~between(0.07, 0.13))
+  }
+  pattern birds = repeat 70 event(
+      t: fract(~between(0, 1) + floor(i / 5) * 0.137),   // little groups of calls
+      x: ~between(0, 1),
+      y: ~between(0.3, 1),
+      size: 0.01,
+      intensity: ~between(0.15, 0.6))
+  render sound(texture(gusts, kind: "wind", gain: 0.55),
+               notes(birds, instrument: chirp, scale: "pentatonic", key: 1900, gain: 0.35),
+               duration: 28, room: 0.35)
+
+  // city: the rumble of traffic far away, and a hum
+  let rumble = synth {
+    lowpass(noise(), cutoff: 140 + 60 * sine(0.11), resonance: 0.15)
+  }
+  let hum = synth {
+    lowpass(saw(), cutoff: 260) * 0.5 + sine(note.freq / 2) * 0.5
+  }
+  let traffic = clouds(scale: 3) * 0.5 + 0.5
+  render sound(drone(traffic, voices: 3, instrument: rumble, key: 55, gain: 0.9),
+               drone(clouds(scale: 1.5) * 0.35 + 0.25, voices: 2, instrument: hum, scale: "minor", key: 49, gain: 0.25),
+               texture(clouds(scale: 4) * 0.5, kind: "wind", gain: 0.12),
+               duration: 28, room: 0.5)
+
+  // indoors: the quiet of a building, ventilation and mains
+  let vent = synth {
+    lowpass(noise(), cutoff: 420, resonance: 0.1) * 0.6 + sine(100) * 0.08 + sine(50) * 0.1
+  }
+  render sound(drone(clouds(scale: 1) * 0.2 + 0.7, voices: 2, instrument: vent, key: 50, gain: 0.5),
+               duration: 20, room: 0.6)
+
+  // lake shore: small waves
+  render sound(texture(clouds(scale: 2) * (0.5 + 0.5 * lfo(4)), kind: "waves", gain: 0.7),
+               duration: 24, room: 0.2)
+}

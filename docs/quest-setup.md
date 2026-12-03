@@ -15,11 +15,12 @@ way to run it on macOS, which has no OpenXR runtime.
 | Mouse            | Look                                        |
 | `W A S D`        | Move. Physical keys, so `Z Q S D` on AZERTY |
 | `Shift`          | Run (or fly faster)                         |
-| `F`              | Toggle flying                               |
-| `E` / `Q`        | Up / down while flying (`E` / `A` on AZERTY)|
-| `M`              | Show / hide the map                         |
+| `F`              | Toggle flying. You fly where you look       |
+| `Space` / `C`    | Up / down while flying                      |
+| `M` or `Tab`     | Show / hide the map                         |
 
 Flying is the fastest way to inspect the terrain: 28 m/s, 70 m/s with Shift.
+Look down and move forward to descend; press `F` again to drop to the ground.
 
 ## On the Quest 2
 

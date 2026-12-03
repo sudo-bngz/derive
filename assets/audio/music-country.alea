@@ -1,0 +1,41 @@
+// Dérive: music for the open country.
+//
+// A slow, sparse piece: a soft pad moving through a drawn chord progression,
+// a plucked line, a few bells. Every seed is another piece: another mode,
+// key, tempo, progression and melody. build.sh renders a few of them.
+
+work Country {
+  let m    = meter(floor(~between(66, 80)), bars: 24)
+  let mode = choose { "dorian" | "minor" | "major" | "mixolydian" }
+  let prog = chords("functional", key: choose { "D3" | "E3" | "G3" | "A3" }, scale: mode, bars: m, tension: ~between(0.1, 0.35))
+
+  // an analog pad: two detuned saws behind a slow filter
+  let pad = synth {
+    let env = adsr(attack: 2.5, decay: 1, sustain: 0.8, release: 3.5)
+    let sweep = 0.5 + 0.5 * sine(~between(0.03, 0.07))
+    lowpass(saw() + saw(note.freq * ~around(1.005, 0.002)) + triangle(note.freq / 2), cutoff: 500 + 700 * sweep, resonance: 0.2) * env * 0.5
+  }
+  // a plucked string, a little like a koto
+  let koto = synth {
+    let snap = perc(attack: 0.002, release: ~between(0.25, 0.5))
+    lowpass(saw() + pulse(width: 0.3) * 0.5, cutoff: 500 + 3500 * snap, resonance: 0.3) * perc(attack: 0.002, release: ~between(1.4, 2.2))
+  }
+
+  // the melody breathes: phrases, then silence
+  let breath = 0.25 + 0.55 * lfo(3)
+  let line   = steps(16, density: breath * 0.35, bars: m, y: 0.6)
+  pattern bells = repeat 26 event(
+      t: ~between(0.04, 0.96),
+      x: ~between(0.1, 0.9),
+      y: ~between(0.55, 0.95),
+      size: ~between(0.05, 0.12),
+      intensity: ~between(0.2, 0.55))
+
+  let music = [
+    drone(clouds(scale: 1.5) * 0.3 + 0.6, voices: 4, instrument: pad, harmony: prog, gain: 0.75),
+    notes(euclid(2, 8, bars: m, y: 0.97), instrument: koto, harmony: prog, key: prog.key / 2, tempo: m.tempo, gain: 0.5),
+    arp(prog, line, mode: choose { "updown" | "converge" | "random" }, octaves: 2, gate: 0.8, instrument: koto, gain: 0.6),
+    notes(bells, instrument: "bell", harmony: prog, key: prog.key * 2, gain: 0.3),
+  ]
+  render sound(music, duration: m.length, room: 0.65, echo: 0.25)
+}

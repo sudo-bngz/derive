@@ -18,6 +18,7 @@ until you ride its elevator.
 | Low building with a shop front | A shop on the ground floor, flats above |
 | Tower | Offices: desks, meeting rooms, break rooms, storage |
 | About a third of towers | A shopping mall on the first three floors, offices above |
+| Factory hall, warehouse | A shop floor with machines and a conveyor, storage, an office, a break room |
 | Village house | One small flat |
 
 ![A kitchen in a flat](interior-flat.jpg)
@@ -77,14 +78,14 @@ floor takes 16 ms to build (during the fade).
 
 A panel showing 4 km by 4 km around you, north up, with a 1 km grid:
 relief and snow, lakes, forests, country roads, villages (red squares),
-towns (grey blocks) and cities (street grid, parks in green, the towers in a
+towns (grey blocks) and cities (streets, parks in green, industry in brown, the towers in a
 darker tone). A red arrow shows where you are and where you look, and your
 coordinates are written underneath.
 
 | | Show / hide the map |
 |---|---|
 | Headset | B on the right controller, or X / Y on the left. The map sits above your left hand, like a phone |
-| Computer | `M` |
+| Computer | `M` (the key printed M on your keyboard) or `Tab` |
 
 The picture is drawn from the world generator on a background thread (about
 a second) and drawn again when you are more than 900 m from its centre.
