@@ -32,6 +32,14 @@ const SNOWLINE := 160.0
 const PINE := 0
 const BROADLEAF := 1
 
+const STONE_CELLS := 2          # stone grid cells along one chunk side
+const STONE_CELL := CHUNK_SIZE / STONE_CELLS
+
+const BOULDER := 0
+const MENHIR := 1
+const COLUMN := 2
+const URN := 3
+
 const COL_GRASS := Color(0.36, 0.58, 0.22)
 const COL_GRASS_DRY := Color(0.60, 0.62, 0.30)
 const COL_FOREST := Color(0.20, 0.38, 0.17)
@@ -121,6 +129,17 @@ class TreeSpot:
 	var tall: float
 	var yaw: float
 	var tint: int
+
+
+class StoneSpot:
+	var x: float
+	var y: float
+	var z: float
+	var kind: int
+	var variant: int          # which of the three models of that kind
+	var scale: float
+	var yaw: float
+	var radius: float         # what the player bumps into, in metres
 
 
 var seed_value: int
@@ -540,6 +559,75 @@ func tree_at(ix: int, iz: int) -> TreeSpot:
 	t.yaw = _rand(ix, iz, 27) * TAU
 	t.tint = int(_rand(ix, iz, 28) * 3.0)
 	return t
+
+
+# ----------------------------------------------------------------- stones
+
+## The stone standing in stone-grid cell (ix, iz), or null: a boulder, a
+## standing stone, a broken column or an urn. Like trees, the same function
+## serves the chunk builder and the player's collision.
+##
+## Boulders belong to the heights and to rough ground; the three others are
+## rare finds in open lowland.
+func stone_at(ix: int, iz: int) -> StoneSpot:
+	var x := (ix + 0.2 + 0.6 * _rand(ix, iz, 41)) * STONE_CELL
+	var z := (iz + 0.2 + 0.6 * _rand(ix, iz, 42)) * STONE_CELL
+	var v := village_at(x, z)
+	if v != null and Vector2(x, z).distance_to(v.pos) < v.radius * 1.1:
+		return null
+	var town := town_at(x, z)
+	if town != null and town_distance(x, z, town) < 12.0:
+		return null
+	var y := height(x, z)
+	if y < 1.2:
+		return null
+	var sx := height(x + 1.5, z) - y
+	var sz := height(x, z + 1.5) - y
+	var slope := sx * sx + sz * sz
+
+	var roll := _rand(ix, iz, 43)
+	var kind := -1
+	# boulders: more of them with altitude, and wherever the ground is uneven
+	var rocky := 0.05 + 0.45 * smoothstep(60.0, TREELINE, y) + 0.2 * smoothstep(0.3, 1.6, slope)
+	if roll < rocky:
+		kind = BOULDER
+	elif slope < 0.25 and y < 70.0 and forest_density(x, z) < 0.4:
+		# what people left behind, on gentle open ground
+		var find := _rand(ix, iz, 44)
+		if find < 0.02:
+			kind = MENHIR
+		elif find < 0.03:
+			kind = COLUMN
+		elif find < 0.036:
+			kind = URN
+	if kind < 0:
+		return null
+
+	var s := StoneSpot.new()
+	s.x = x
+	s.z = z
+	s.kind = kind
+	s.variant = int(_rand(ix, iz, 45) * 3.0)
+	s.yaw = _rand(ix, iz, 46) * TAU
+	var size := _rand(ix, iz, 47)
+	match kind:
+		BOULDER:
+			s.scale = lerpf(0.6, 2.2, size * size)
+			s.radius = 0.85 * s.scale
+			s.y = y - 0.45 * s.scale      # half buried
+		MENHIR:
+			s.scale = lerpf(0.9, 1.5, size)
+			s.radius = 0.6 * s.scale
+			s.y = y - 0.25
+		COLUMN:
+			s.scale = lerpf(0.9, 1.2, size)
+			s.radius = 0.5 * s.scale
+			s.y = y - 0.15
+		_:
+			s.scale = lerpf(0.9, 1.3, size)
+			s.radius = 0.38 * s.scale
+			s.y = y - 0.05
+	return s
 
 
 # ------------------------------------------------------------------ spawn

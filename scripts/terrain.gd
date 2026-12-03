@@ -7,7 +7,7 @@ extends Node3D
 ## time budget per frame, so the frame rate stays steady while you move.
 ##
 ## Each chunk is ONE mesh: surface 0 is the ground, surface 1 holds every
-## tree and house of the chunk. Two draw calls per chunk at most.
+## tree, house and stone of the chunk. Two draw calls per chunk at most.
 
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Props := preload("res://scripts/props.gd")
@@ -16,6 +16,7 @@ const TownBuilder := preload("res://scripts/town.gd")
 const LOD_QUADS := [32, 16, 8, 4]       # ground quads per chunk side, per LOD
 const LOD_LIMIT := [1.5, 3.5, 6.5]      # distance (in chunks) where each LOD ends
 const FAR_TREES_LOD := 2                # this LOD uses simplified trees
+const STONES_LOD := 2                   # stones are drawn up to this LOD
 const WORKERS := 2
 const APPLY_BUDGET_USEC := 2500
 
@@ -336,6 +337,15 @@ func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 				var spot := gen.tree_at(tx0 + tx, tz0 + tz)
 				if spot != null:
 					_props.add_tree(pb, spot, Vector3(spot.x - ox, spot.y, spot.z - oz), far)
+
+	if lod <= STONES_LOD:
+		var sx0 := key.x * WorldGen.STONE_CELLS
+		var sz0 := key.y * WorldGen.STONE_CELLS
+		for sz in WorldGen.STONE_CELLS:
+			for sx in WorldGen.STONE_CELLS:
+				var stone := gen.stone_at(sx0 + sx, sz0 + sz)
+				if stone != null:
+					_props.add_stone(pb, stone, Vector3(stone.x - ox, stone.y, stone.z - oz))
 
 	# a chunk always lies inside a single village cell
 	var village := gen.village_at(ox + size * 0.5, oz + size * 0.5)
