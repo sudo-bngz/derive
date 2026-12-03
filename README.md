@@ -23,7 +23,8 @@ Quest 2 are unverified.
 1. Install Godot 4.7 (standard build, not .NET).
 2. Import this folder (`project.godot`) and press Play.
 3. Without a headset the game starts in desktop mode: click to capture the
-   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly.
+   mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly,
+   `M` for the map.
 
 To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 
@@ -36,8 +37,10 @@ To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 | Right stick left/right | Snap turn (30°)                   |
 | A button               | Toggle flying                     |
 | Right stick up/down    | Up / down while flying            |
+| B (right), X / Y (left)| Show / hide the map, on your left hand |
 
-Houses, buildings, tree trunks and stones block you. In lakes you wade with your
+Walk into a building's street door to go inside. Houses, buildings, tree
+trunks and stones block you. In lakes you wade with your
 head above the
 water.
 
@@ -49,6 +52,7 @@ water.
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
 | [docs/towns.md](docs/towns.md) | Towns, cities and country roads: layout, buildings, street furniture, traffic and walkers |
+| [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls) and the map |
 | [docs/roadmap.md](docs/roadmap.md) | What is missing and how it could be built |
 
 ## Project layout
@@ -63,6 +67,9 @@ scripts/
   props.gd             Low-poly tree and house geometry; loads the stones
   town.gd              Streets, buildings, street furniture, parked cars
   town_life.gd         Moving cars and walkers
+  interior.gd          Floor plans: rooms, walls, furniture, stairs
+  interiors.gd         Entering and leaving buildings, changing floor
+  map.gd               The map panel
   player.gd            VR rig, locomotion, desktop fallback, collisions
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)

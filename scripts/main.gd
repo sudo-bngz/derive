@@ -6,6 +6,8 @@ const WorldGen := preload("res://scripts/world_gen.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Player := preload("res://scripts/player.gd")
 const TownLife := preload("res://scripts/town_life.gd")
+const Interiors := preload("res://scripts/interiors.gd")
+const WorldMap := preload("res://scripts/map.gd")
 
 const HORIZON := Color(0.74, 0.83, 0.90)
 const RECENTER_DISTANCE := 2048.0
@@ -22,6 +24,10 @@ var terrain: Terrain
 var player: Player
 var water: MeshInstance3D
 var town_life: TownLife
+var interiors: Interiors
+var world_map: WorldMap
+var _env: Environment
+var _sun: DirectionalLight3D
 
 
 func _ready() -> void:
@@ -50,6 +56,17 @@ func _ready() -> void:
 	town_life.name = "TownLife"
 	town_life.setup(gen, terrain)
 	add_child(town_life)
+
+	var outside: Array[Node3D] = [terrain, water, town_life]
+	interiors = Interiors.new()
+	interiors.name = "Interiors"
+	interiors.setup(gen, terrain, player, _env, _sun, outside)
+	add_child(interiors)
+
+	world_map = WorldMap.new()
+	world_map.name = "Map"
+	world_map.setup(gen)
+	player.attach_map(world_map)
 	print("Dérive: seed %d, XR %s, start at %s" % [world_seed, "on" if xr_active else "off (desktop mode)", spawn_pos])
 
 
@@ -94,12 +111,14 @@ func _build_sky_and_sun() -> void:
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
+	_env = env
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-40.0, 140.0, 0.0)
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 1.25
 	sun.shadow_enabled = sun_shadows
+	_sun = sun
 	add_child(sun)
 
 
@@ -122,6 +141,12 @@ func _build_water() -> void:
 
 func _process(delta: float) -> void:
 	player.step(delta)
+	interiors.update(delta)
+	if interiors.active:
+		# indoors the outside world is hidden and stands still
+		world_map.update(Vector2(interiors.entrance_position()), player.heading())
+		return
+	world_map.update(player.world_position(), player.heading())
 
 	# Far from the scene origin 32-bit rendering coordinates get imprecise,
 	# so every ~2 km the whole scene is slid back around the origin.

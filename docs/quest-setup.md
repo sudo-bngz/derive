@@ -17,6 +17,7 @@ way to run it on macOS, which has no OpenXR runtime.
 | `Shift`          | Run (or fly faster)                         |
 | `F`              | Toggle flying                               |
 | `E` / `Q`        | Up / down while flying (`E` / `A` on AZERTY)|
+| `M`              | Show / hide the map                         |
 
 Flying is the fastest way to inspect the terrain: 28 m/s, 70 m/s with Shift.
 
