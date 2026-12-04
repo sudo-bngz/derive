@@ -2,12 +2,17 @@
 
 An infinite, procedural landscape to drift through on a Meta Quest 2: plains,
 forests, lakes, mountain ranges with snow, villages, towns and cities with
-avenues radiating from places, blocks of every shape, industry, traffic and passers-by, roads between them,
-buildings to enter, and sound. There is no
-goal other than walking and looking.
+avenues radiating from places, blocks of every shape, industry, traffic and
+passers-by, roads between them, buildings to enter, and sound. Day turns to
+night; the cities have towers that reach the clouds, neon signs, flying cars
+and steam rising from the streets. There is no goal other than walking and
+looking.
 
-Built with Godot 4.7 and OpenXR, written entirely in GDScript. No assets, no
-plugins, no textures: the whole world is computed from a seed.
+Built with Godot 4.7 and OpenXR, written in GDScript with a few shaders. No
+plugins; the world is computed from a seed. The only texture is the sheet of
+characters for the neon signs.
+
+![The tower district at night](docs/night-towers.jpg)
 
 ![Top-down preview of the default seed, 16 x 16 km](docs/world-preview.png)
 
@@ -26,7 +31,7 @@ Quest 2 are unverified.
 3. Without a headset the game starts in desktop mode: click to capture the
    mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly
    (you fly where you look; `Space` / `C` go up / down), `M` or `Tab` for the
-   map.
+   map, hold `T` to make the hours pass.
 
 To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 
@@ -54,6 +59,7 @@ water.
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
 | [docs/towns.md](docs/towns.md) | Towns, cities and country roads: street plans (places, radial avenues, polygon blocks), buildings, industry, street furniture, traffic and walkers |
+| [docs/atmosphere.md](docs/atmosphere.md) | Day and night, the sky, the haze, giant towers, neon signs, flying cars, steam |
 | [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls, factories) and the map |
 | [docs/sound.md](docs/sound.md) | Ambiences, footsteps and music, made with alea, and how to make them again |
 | [docs/roadmap.md](docs/roadmap.md) | What is missing and how it could be built |
@@ -64,18 +70,22 @@ water.
 project.godot          Engine settings (Compatibility renderer, OpenXR, foveation)
 main.tscn              One node; everything else is created in code
 scripts/
-  main.gd              OpenXR start-up, sky, sun, fog, water, per-frame loop
+  main.gd              OpenXR start-up, light, water, per-frame loop
+  sky.gd               The hour: sky dome, light, haze
+  skyline.gd           The towers of distant cities
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail
   props.gd             Low-poly tree and house geometry; loads the stones
   town_plan.gd         Street plan of a town: places, avenues, blocks, building lots
   town.gd              Streets, buildings, street furniture, parked cars
-  town_life.gd         Moving cars and walkers
+  town_life.gd         Moving cars and walkers, flying cars, steam
   interior.gd          Floor plans: rooms, walls, furniture, stairs
   interiors.gd         Entering and leaving buildings, changing floor
   map.gd               The map panel
   audio.gd             Ambiences, footsteps, music
   player.gd            VR rig, locomotion, desktop fallback, collisions
+shaders/               Sky, haze, glowing surfaces, tower faces and signs, steam
+assets/signs/          The characters of the neon signs (glyphs.png, build.py)
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
 assets/audio/          Sounds and music, made with alea (*.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)
@@ -89,3 +99,5 @@ Open `main.tscn`, select the `Main` node, and use the Inspector:
 - `view_radius`: view distance in 64 m chunks (default 10 = 640 m). The main
   performance knob.
 - `sun_shadows`: off by default, too costly for a Quest 2.
+- `start_hour`, `day_minutes`: when the game starts (-1: the real hour) and
+  how long a day lasts (24 minutes; 0 stops the clock).

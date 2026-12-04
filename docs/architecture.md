@@ -51,8 +51,13 @@ The world is cut into 64 × 64 m chunks, identified by integer coordinates
 - **Surface 1, the props**: every tree, house and stone of the chunk merged into one
   non-indexed triangle list. Present only if the chunk has any.
 
-So a chunk costs one or two draw calls, and the whole world uses two
-materials, both plain vertex-colour materials without textures.
+- **Surface 2, the lights**: in a city, the faces of towers and the
+  characters of neon signs (see [atmosphere.md](atmosphere.md)).
+
+So a chunk costs one to three draw calls. Surfaces 0 and 1 share one shader
+(`shaders/props.gdshader`): flat vertex colours, the haze, and a glow for
+what the vertex alpha marks as a light. Surface 2 has its own
+(`shaders/lights.gdshader`).
 
 ### Levels of detail
 

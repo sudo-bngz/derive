@@ -111,6 +111,14 @@ static func kind_of(e: WorldGen.Entrance, level: int, mall_levels: int) -> int:
 	return HOME
 
 
+## Floors travelled at once: one by the stairs, five by a tower's elevator,
+## more in the giant towers so the top is never more than eight rides away.
+static func lift_jump(e: WorldGen.Entrance) -> int:
+	if not e.tower:
+		return 1
+	return maxi(TOWER_LIFT, e.levels / 8)
+
+
 ## Number of mall floors at the bottom of a tower (0 for most towers).
 func mall_levels_of(e: WorldGen.Entrance) -> int:
 	if not e.tower:
@@ -394,7 +402,7 @@ func _wall_with_door(f: Floor, from: Vector2, along_x: bool, col: Color, width: 
 ## Stairs (or an elevator in a tower) at both ends of the corridor: the
 ## east end goes up, the west end goes down.
 func _stairs(f: Floor, e: WorldGen.Entrance, mid_z: float) -> void:
-	var jump := TOWER_LIFT if e.tower else 1
+	var jump := lift_jump(e)
 	var word := "ELEVATOR" if e.tower else "STAIRS"
 	if f.level < f.levels - 1:
 		var x := f.w * CELL - 1.0

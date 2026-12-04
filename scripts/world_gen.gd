@@ -71,8 +71,8 @@ const WALL_COLORS := [
 	Color(0.70, 0.62, 0.50), Color(0.82, 0.74, 0.60),
 ]
 const TOWN_WALLS := [
-	Color(0.87, 0.83, 0.74), Color(0.80, 0.77, 0.70), Color(0.90, 0.88, 0.82),
-	Color(0.83, 0.74, 0.60), Color(0.74, 0.70, 0.66), Color(0.72, 0.50, 0.40),
+	Color(0.50, 0.47, 0.42), Color(0.40, 0.40, 0.42), Color(0.56, 0.52, 0.46),
+	Color(0.45, 0.38, 0.31), Color(0.34, 0.36, 0.40), Color(0.42, 0.29, 0.25),
 ]
 ## What a Building is.
 const KIND_PLAIN := 0           # a house, a block of flats or a tower
@@ -93,10 +93,21 @@ const PLANT_COLORS := [
 	Color(0.44, 0.52, 0.44), Color(0.66, 0.64, 0.58), Color(0.36, 0.38, 0.42),
 ]
 const TOWER_COLORS := [
-	Color(0.42, 0.50, 0.58), Color(0.30, 0.36, 0.42), Color(0.62, 0.58, 0.52),
-	Color(0.52, 0.42, 0.34), Color(0.70, 0.72, 0.74), Color(0.24, 0.34, 0.38),
-	Color(0.58, 0.46, 0.40), Color(0.36, 0.42, 0.52),
+	Color(0.20, 0.24, 0.29), Color(0.13, 0.15, 0.19), Color(0.30, 0.28, 0.25),
+	Color(0.25, 0.19, 0.16), Color(0.34, 0.36, 0.39), Color(0.11, 0.19, 0.21),
+	Color(0.27, 0.21, 0.25), Color(0.16, 0.20, 0.28),
 ]
+## The colours of neon signs and of the lines of light on towers.
+const NEON_COLORS := [
+	Color(1.00, 0.16, 0.56), Color(0.10, 0.88, 1.00), Color(1.00, 0.58, 0.10),
+	Color(1.00, 0.14, 0.12), Color(0.36, 1.00, 0.46), Color(0.62, 0.34, 1.00),
+	Color(1.00, 0.90, 0.30), Color(0.20, 0.45, 1.00),
+]
+## What a building carries on its front.
+const SIGN_NONE := 0
+const SIGN_BLADE := 1           # a vertical sign standing out from the wall
+const SIGN_ROOF := 2            # a billboard on the roof
+const SIGN_BANNER := 3          # a tower's column of giant characters
 const SHOP_COLORS := [
 	Color(0.12, 0.30, 0.22), Color(0.48, 0.12, 0.16), Color(0.12, 0.20, 0.42),
 	Color(0.78, 0.60, 0.16), Color(0.10, 0.40, 0.44), Color(0.20, 0.20, 0.22),
@@ -147,6 +158,10 @@ class Building:
 	var tower: bool = false   # tall: drawn as a high-rise
 	var tiers: int = 1        # a tower steps back this many times
 	var spire: bool = false
+	var mega: bool = false    # a tower that takes its whole block and reaches the clouds
+	var neon: Color           # the colour of its signs and lines of light
+	var sign: int = 0         # SIGN_*
+	var seed: float = 0.0     # 0 to 1: tells it from its neighbours
 
 
 class Block:
@@ -702,20 +717,37 @@ func new_building() -> Building:
 
 ## Decides what a building on a street looks like: height, walls, shop.
 func dress_building(b: Building, t: Town, block: Block, dice, first: bool) -> void:
-	if t.city:
-		var boost: float = block.core * block.core * (8.0 + 46.0 * dice.roll())
+	b.seed = dice.roll()
+	b.neon = NEON_COLORS[int(dice.roll() * NEON_COLORS.size()) % NEON_COLORS.size()]
+	if b.mega:
+		# from 340 m to about a kilometre: the tallest are lost in the clouds
+		var reach: float = dice.roll()
+		b.floors = int((340.0 + 700.0 * block.core * reach) / 3.8)
+	elif t.city:
+		var roll: float = dice.roll()
+		var boost: float = block.core * block.core * (12.0 + 110.0 * roll * roll)
 		b.floors = 4 + int(dice.roll() * 4.0) + int(boost)
 	else:
 		b.floors = 2 + int(dice.roll() * 3.0)
-	b.tower = b.floors > 9 and b.depth > 9.0
-	b.height = 3.6 + (b.floors - 1) * (3.4 if b.tower else 3.0)
+	b.tower = b.mega or (b.floors > 9 and b.depth > 9.0)
+	b.height = 3.6 + (b.floors - 1) * (3.8 if b.tower else 3.0)
+	if t.city:
+		var pick: float = dice.roll()
+		if b.tower:
+			b.sign = SIGN_BANNER if (b.mega or (b.floors >= 16 and pick < 0.6)) else SIGN_NONE
+		elif pick < 0.34:
+			b.sign = SIGN_BLADE
+		elif pick < 0.34 + 0.16 * block.core + 0.05:
+			b.sign = SIGN_ROOF
 	b.mansard = dice.roll() < (0.8 if t.city else 0.5)
 	b.shop = not b.tower and b.width > 5.0 and dice.roll() < 0.5
 	b.shop_color = SHOP_COLORS[int(dice.roll() * SHOP_COLORS.size()) % SHOP_COLORS.size()]
 	b.plate = first
 	if b.tower:
 		b.wall_color = TOWER_COLORS[int(dice.roll() * TOWER_COLORS.size()) % TOWER_COLORS.size()]
-		b.tiers = 1 if b.floors < 14 else (2 if b.floors < 26 else 3)
+		b.tiers = 1 if b.floors < 14 else (2 if b.floors < 34 else 3)
+		if b.mega:
+			b.tiers = 3 + int(dice.roll() * 2.99)
 		b.spire = b.floors >= 30 and dice.roll() < 0.4
 	else:
 		b.wall_color = TOWN_WALLS[int(dice.roll() * TOWN_WALLS.size()) % TOWN_WALLS.size()]

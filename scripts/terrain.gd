@@ -7,11 +7,15 @@ extends Node3D
 ## time budget per frame, so the frame rate stays steady while you move.
 ##
 ## Each chunk is ONE mesh: surface 0 is the ground, surface 1 holds every
-## tree, house and stone of the chunk. Two draw calls per chunk at most.
+## tree, house and stone of the chunk, and in a city surface 2 holds the
+## faces of towers and the neon signs. Three draw calls per chunk at most.
 
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Props := preload("res://scripts/props.gd")
 const TownBuilder := preload("res://scripts/town.gd")
+const PropsShader := preload("res://shaders/props.gdshader")
+const LightsShader := preload("res://shaders/lights.gdshader")
+const Glyphs := preload("res://assets/signs/glyphs.png")
 
 const LOD_QUADS := [32, 16, 8, 4]       # ground quads per chunk side, per LOD
 const LOD_LIMIT := [1.5, 3.5, 6.5]      # distance (in chunks) where each LOD ends
@@ -28,8 +32,9 @@ var origin_chunk := Vector2i.ZERO
 var gen: WorldGen
 var _props: Props
 var _town_builder: TownBuilder
-var _terrain_mat: StandardMaterial3D
-var _props_mat: StandardMaterial3D
+var _terrain_mat: ShaderMaterial
+var _props_mat: ShaderMaterial
+var _lights_mat: ShaderMaterial
 
 var _chunks := {}       # Vector2i -> MeshInstance3D
 var _chunk_lod := {}    # Vector2i -> int
@@ -51,19 +56,29 @@ func setup(p_gen: WorldGen, p_view_radius: int) -> void:
 	_props = Props.new()
 	_town_builder = TownBuilder.new(gen, _props)
 
-	_terrain_mat = StandardMaterial3D.new()
-	_terrain_mat.vertex_color_use_as_albedo = true
-	_terrain_mat.vertex_color_is_srgb = true
-	_terrain_mat.roughness = 1.0
-	_terrain_mat.metallic_specular = 0.0
+	_terrain_mat = ShaderMaterial.new()
+	_terrain_mat.shader = PropsShader
+	_terrain_mat.set_shader_parameter("tall", 0.0)
+	_props_mat = make_props_material()
+	_lights_mat = make_lights_material()
 
-	_props_mat = StandardMaterial3D.new()
-	_props_mat.vertex_color_use_as_albedo = true
-	_props_mat.vertex_color_is_srgb = true
-	_props_mat.roughness = 1.0
-	_props_mat.metallic_specular = 0.0
-	# thin shapes (tree crowns seen from below) stay visible from both sides
-	_props_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+## The material of everything made of flat vertex colours (props.gdshader).
+static func make_props_material() -> ShaderMaterial:
+	# thin shapes (tree crowns seen from below) must show from both sides
+	var shader := Shader.new()
+	shader.code = PropsShader.code.replace("render_mode ", "render_mode cull_disabled, ")
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	return mat
+
+
+## The material of tower faces and neon signs (lights.gdshader).
+static func make_lights_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = LightsShader
+	mat.set_shader_parameter("glyphs", Glyphs)
+	return mat
 
 
 func _ready() -> void:
@@ -82,6 +97,10 @@ func _exit_tree() -> void:
 	for t in _threads:
 		t.wait_to_finish()
 	_threads.clear()
+
+
+func town_builder() -> TownBuilder:
+	return _town_builder
 
 
 ## Number of chunks currently displayed (for debugging / tuning).
@@ -227,7 +246,19 @@ func _install(result: Dictionary) -> void:
 		props[Mesh.ARRAY_NORMAL] = result["prop_normals"]
 		props[Mesh.ARRAY_COLOR] = result["prop_colors"]
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, props)
-		mesh.surface_set_material(1, _props_mat)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _props_mat)
+
+	var lit_verts: PackedVector3Array = result["lit_verts"]
+	if lit_verts.size() > 0:
+		var lit := []
+		lit.resize(Mesh.ARRAY_MAX)
+		lit[Mesh.ARRAY_VERTEX] = lit_verts
+		lit[Mesh.ARRAY_NORMAL] = result["lit_normals"]
+		lit[Mesh.ARRAY_COLOR] = result["lit_colors"]
+		lit[Mesh.ARRAY_TEX_UV] = result["lit_uv"]
+		lit[Mesh.ARRAY_TEX_UV2] = result["lit_uv2"]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, lit)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _lights_mat)
 
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
@@ -376,6 +407,11 @@ func build_chunk(key: Vector2i, lod: int) -> Dictionary:
 		"prop_verts": pb.v,
 		"prop_normals": pb.n,
 		"prop_colors": pb.c,
+		"lit_verts": pb.lit_v,
+		"lit_normals": pb.lit_n,
+		"lit_colors": pb.lit_c,
+		"lit_uv": pb.lit_uv,
+		"lit_uv2": pb.lit_uv2,
 	}
 
 

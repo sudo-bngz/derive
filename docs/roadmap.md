@@ -26,8 +26,10 @@ Caves are dark, so this step also needs a light the player carries.
 
 ## 3. Atmosphere
 
-- Day and night cycle: sun rotation, with sky, fog and ambient colours
-  following it. Night needs light sources: lit windows, a lantern.
+- Done: day and night, sky, haze, lit windows (see
+  [atmosphere.md](atmosphere.md)). Still missing: a lantern for the
+  countryside at night, rain, sounds for the flying cars, a way to change
+  the hour in the headset.
 - Ambient sound that changes with the surroundings (forest, shore, wind at
   altitude). Sound adds a lot to presence in VR for little rendering cost.
 - Weather: fog density and colour are already driven from code, so mist and

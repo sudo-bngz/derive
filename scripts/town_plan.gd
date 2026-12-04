@@ -500,6 +500,9 @@ static func fill(t, block, gen) -> void:
 	# In the core, buildings are deep enough to meet in the middle of the
 	# block; elsewhere a row lines each street and leaves a courtyard.
 	var dense: bool = block.core > 0.3
+	if t.city and block.core > 0.45 and area(lot) > 1300.0 and dice.roll() < 0.7:
+		_fill_mega(t, block, gen, dice)
+		return
 	var depth := 80.0 if dense else (13.0 if t.city else 11.0)
 	var lot_min := 15.0 if dense else 7.5
 	var lot_max := 27.0 if dense else 14.0
@@ -560,6 +563,52 @@ static func fill(t, block, gen) -> void:
 			bld.radius = radius(piece, bld.center)
 			gen.dress_building(bld, t, block, dice, k == 1)
 			block.buildings.append(bld)
+
+
+## The manhole covers of a street `length` long: for each, x is its place
+## along the street from the middle, y its place across, z is 1 when steam
+## rises from it. `index` is the street's place in the town's list.
+static func manholes(index: int, length: float, width: float) -> PackedVector3Array:
+	var holes := PackedVector3Array()
+	var avenue := width >= 18.0
+	var keep := 50.0 if avenue else 10.0
+	var x := -length * 0.5 + keep
+	var k := 0
+	while x < length * 0.5 - keep:
+		var roll := fposmod(sin(index * 12.9898 + k * 78.233) * 43758.5453, 1.0)
+		if roll < 0.6:
+			var across := (4.4 if avenue else 1.7) * (1.0 if k % 2 == 0 else -1.0)
+			holes.push_back(Vector3(x + roll * 9.0, across, 1.0 if roll < 0.36 else 0.0))
+		x += 27.0
+		k += 1
+	return holes
+
+
+## A tower that takes the whole block, its front on the longest street.
+static func _fill_mega(t, block, gen, dice: Dice) -> void:
+	var lot: PackedVector2Array = block.lot
+	var best := 0
+	for i in lot.size():
+		if lot[i].distance_to(lot[(i + 1) % lot.size()]) > lot[best].distance_to(lot[(best + 1) % lot.size()]):
+			best = i
+	var a := lot[best]
+	var b := lot[(best + 1) % lot.size()]
+	var n := normal(a, b)
+	var deep := 0.0
+	for v in lot:
+		deep = maxf(deep, n.dot(a) - n.dot(v))
+	var bld = gen.new_building()
+	bld.footprint = lot
+	bld.along = (b - a).normalized()
+	bld.out = n
+	bld.width = a.distance_to(b)
+	bld.depth = deep
+	bld.origin = (a + b) * 0.5
+	bld.center = centroid(lot)
+	bld.radius = radius(lot, bld.center)
+	bld.mega = true
+	gen.dress_building(bld, t, block, dice, true)
+	block.buildings.append(bld)
 
 
 ## A rectangle `w` wide and `deep` deep standing on the point `front`, its

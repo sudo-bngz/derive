@@ -24,3 +24,22 @@ openxr/startup_alert=false
 openxr/foveation_level=3
 openxr/foveation_dynamic=true
 shaders/enabled=true
+
+[shader_globals]
+
+dr_fog_color={
+"type": "color",
+"value": Color(0.5, 0.5, 0.5, 1)
+}
+dr_cloud_color={
+"type": "color",
+"value": Color(0.5, 0.5, 0.5, 1)
+}
+dr_fog_range={
+"type": "vec4",
+"value": Vector4(200, 600, 560, 860)
+}
+dr_night={
+"type": "float",
+"value": 0.0
+}
