@@ -29,11 +29,13 @@ import json
 import math
 import struct
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 
 import mapbox_earcut
 import numpy as np
+import shapely
 from shapely import make_valid
 from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.ops import unary_union
@@ -51,6 +53,13 @@ STREETS = {
     "secondary_link": (2, 7.0), "tertiary_link": (3, 7.0),
 }
 PARK, WATER, RAIL = 1, 2, 3
+NAMES = {PARK: "parks", WATER: "water", RAIL: "railway land"}
+STARTED = time.monotonic()
+
+
+def say(text: str) -> None:
+    """Progress, with the time since the start: Paris takes a few minutes."""
+    print(f"  [{time.monotonic() - STARTED:5.0f} s] {text}", flush=True)
 
 
 def area_kind(tags: dict) -> int:
@@ -135,6 +144,7 @@ def stitch(parts):
 def main() -> None:
     name = sys.argv[1] if len(sys.argv) > 1 else "paris"
     here = Path(__file__).parent
+    say(f"reading tools/osm/cache/{name}.json")
     source = json.loads((here / "cache" / f"{name}.json").read_text())
     south, west, north, east = source["box"]
     lat0, lon0 = (south + north) / 2, (west + east) / 2
@@ -183,6 +193,7 @@ def main() -> None:
     from shapely.geometry import Point
 
     # ----------------------------------------------------------- streets
+    say(f"{len(elements)} elements; streets")
     raw = []
     for element in elements:
         tags = element.get("tags", {})
@@ -269,8 +280,11 @@ def main() -> None:
         return best
 
     # --------------------------------------------------------- buildings
+    say(f"{len(streets)} streets in {segments} pieces; buildings")
     buildings = with_floors = 0
     for element in elements:
+        if buildings and buildings % 20000 == 0 and element.get("tags", {}).get("building"):
+            say(f"  {buildings} buildings")
         tags = element.get("tags", {})
         if "building" not in tags or tags.get("location") == "underground" or number(tags.get("layer"), 0) < 0:
             continue
@@ -321,31 +335,38 @@ def main() -> None:
             shape = make_valid(Polygon(outer, holes))
             if not shape.is_empty and shape.area > 30.0:
                 by_kind[kind].append(shape)
+    # Each piece of park or water is cut by the squares it covers, one piece
+    # at a time: cutting the whole of a city's green space by each of its
+    # tens of thousands of squares took hours for Paris.
+    water = unary_union(by_kind[WATER]) if WATER in by_kind else None
     for kind, shapes in by_kind.items():
+        say(f"{NAMES[kind]}: joining {len(shapes)} areas")
         whole = unary_union(shapes).intersection(edge)
-        if kind != WATER and WATER in by_kind:
-            whole = whole.difference(unary_union(by_kind[WATER]))
-        x0, z0, x1, z1 = whole.bounds if not whole.is_empty else (0, 0, 0, 0)
-        ready = prep(whole)
-        for ix in range(math.floor(x0 / CELL), math.floor(x1 / CELL) + 1):
-            for iz in range(math.floor(z0 / CELL), math.floor(z1 / CELL) + 1):
-                square = box(ix * CELL, iz * CELL, (ix + 1) * CELL, (iz + 1) * CELL)
-                if not ready.intersects(square):
-                    continue
-                piece = whole.intersection(square)
-                parts = [piece] if isinstance(piece, Polygon) else [g for g in getattr(piece, "geoms", []) if isinstance(g, Polygon)]
-                for part in parts:
-                    if part.area < 1.0:
-                        continue
-                    rings = [list(part.exterior.coords)[:-1]] + [list(r.coords)[:-1] for r in part.interiors]
-                    flat = np.array([p for ring in rings for p in ring], dtype=np.float32)
-                    stops = np.cumsum([len(ring) for ring in rings]).astype(np.uint32)
-                    tris = mapbox_earcut.triangulate_float32(flat, stops)
-                    for t in range(0, len(tris), 3):
-                        cells[(ix, iz)]["tri"].append((kind, [tuple(flat[tris[t + k]]) for k in range(3)]))
-                        triangles += 1
+        if kind != WATER and water is not None:
+            whole = whole.difference(water)
+        parts = [g for g in shapely.get_parts(whole) if isinstance(g, Polygon) and g.area >= 1.0]
+        say(f"{NAMES[kind]}: cutting {len(parts)} pieces into squares")
+        for part in parts:
+            x0, z0, x1, z1 = part.bounds
+            for ix in range(math.floor(x0 / CELL), math.floor(x1 / CELL) + 1):
+                for iz in range(math.floor(z0 / CELL), math.floor(z1 / CELL) + 1):
+                    piece = shapely.clip_by_rect(part, ix * CELL, iz * CELL, (ix + 1) * CELL, (iz + 1) * CELL)
+                    for bit in shapely.get_parts(piece):
+                        if not isinstance(bit, Polygon) or bit.is_empty or bit.area < 1.0:
+                            continue
+                        rings = [list(bit.exterior.coords)[:-1]] + [list(r.coords)[:-1] for r in bit.interiors]
+                        rings = [ring for ring in rings if len(ring) >= 3]
+                        if not rings:
+                            continue
+                        flat = np.array([p for ring in rings for p in ring], dtype=np.float32)
+                        stops = np.cumsum([len(ring) for ring in rings]).astype(np.uint32)
+                        tris = mapbox_earcut.triangulate_float32(flat, stops)
+                        for t in range(0, len(tris), 3):
+                            cells[(ix, iz)]["tri"].append((kind, [tuple(flat[tris[t + k]]) for k in range(3)]))
+                            triangles += 1
 
     # ---------------------------------------------------------- the file
+    say(f"{triangles} park and water triangles; writing the file")
     xs = [c[0] for c in cells]
     zs = [c[1] for c in cells]
     cx0, cz0 = min(xs), min(zs)
