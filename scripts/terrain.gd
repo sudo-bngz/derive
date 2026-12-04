@@ -15,6 +15,12 @@ const Props := preload("res://scripts/props.gd")
 const TownBuilder := preload("res://scripts/town.gd")
 const PropsShader := preload("res://shaders/props.gdshader")
 const LightsShader := preload("res://shaders/lights.gdshader")
+const TEXTURES := {
+	"ground": preload("res://assets/textures/ground.png"), "rock": preload("res://assets/textures/rock.png"),
+	"asphalt": preload("res://assets/textures/asphalt.png"), "paving": preload("res://assets/textures/paving.png"),
+	"concrete": preload("res://assets/textures/concrete.png"), "brick": preload("res://assets/textures/brick.png"),
+	"foliage": preload("res://assets/textures/foliage.png"),
+}
 const Glyphs := preload("res://assets/signs/glyphs.png")
 const ADS := [preload("res://assets/ads/ubik.png"), preload("res://assets/ads/orbital.png")]
 
@@ -60,6 +66,7 @@ func setup(p_gen: WorldGen, p_view_radius: int) -> void:
 	_terrain_mat = ShaderMaterial.new()
 	_terrain_mat.shader = PropsShader
 	_terrain_mat.set_shader_parameter("tall", 0.0)
+	set_textures(_terrain_mat)
 	_props_mat = make_props_material()
 	_lights_mat = make_lights_material()
 
@@ -71,7 +78,15 @@ static func make_props_material() -> ShaderMaterial:
 	shader.code = PropsShader.code.replace("render_mode ", "render_mode cull_disabled, ")
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	set_textures(mat)
 	return mat
+
+
+## Gives a material the textures of the world (assets/textures, made with
+## alea; see shaders/detail.gdshaderinc).
+static func set_textures(mat: ShaderMaterial) -> void:
+	for name: String in TEXTURES:
+		mat.set_shader_parameter("tex_" + name, TEXTURES[name])
 
 
 ## The material of tower faces and neon signs (lights.gdshader).
@@ -79,6 +94,7 @@ static func make_lights_material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = LightsShader
 	mat.set_shader_parameter("glyphs", Glyphs)
+	set_textures(mat)
 	for i in ADS.size():
 		mat.set_shader_parameter("ad_%d" % i, ADS[i])
 	return mat

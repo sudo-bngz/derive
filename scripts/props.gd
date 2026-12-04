@@ -33,6 +33,18 @@ static func load_model(path: String, smooth: bool = false) -> Buf:
 	return _load_model(path, smooth)
 
 
+## Marks a template's ordinary surfaces for the shader: PLAIN (no texture)
+## or FOLIAGE. With `green_only`, only what is green (the leaves of a tree,
+## not its trunk).
+static func mark(b: Buf, kind: float, green_only: bool = false) -> void:
+	for i in b.c.size():
+		var col := b.c[i]
+		if col.a > 0.99 and (not green_only or (col.g > col.r and col.g > col.b)):
+			b.c[i] = Color(col.r, col.g, col.b, kind)
+
+
+const PLAIN := 0.96             # an ordinary surface without texture
+const FOLIAGE := 0.92           # leaves
 ## What the alpha of a vertex colour means to shaders/props.gdshader.
 const GLOW_NIGHT := 0.75        # glows at night in its own colour
 const WINDOW_LIT := 0.5         # dark glass by day, lit at night
@@ -60,6 +72,8 @@ func _init() -> void:
 		_pine_far.append(_make_pine(PINE_TINTS[tint], true))
 		_leaf.append(_make_leaf(LEAF_TINTS[tint], false))
 		_leaf_far.append(_make_leaf(LEAF_TINTS[tint], true))
+	for tree: Buf in _pine + _pine_far + _leaf + _leaf_far:
+		mark(tree, FOLIAGE, true)
 	for kind in STONE_FILES.size():
 		var variants: Array[Buf] = []
 		for n in STONE_VARIANTS:

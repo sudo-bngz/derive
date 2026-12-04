@@ -14,6 +14,7 @@ shader_type spatial;
 render_mode specular_disabled, fog_disabled;
 
 #include "res://shaders/fog.gdshaderinc"
+#include "res://shaders/detail.gdshaderinc"
 
 uniform sampler2D glyphs : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ad_0 : filter_linear, repeat_disable;
@@ -38,8 +39,11 @@ void fragment() {
 	vec3 base = vertex_tint(COLOR.rgb, OUTPUT_IS_SRGB);
 	vec3 albedo;
 	vec3 glow;
+	vec2 uv_dx = dFdx(UV);
+	vec2 uv_dy = dFdy(UV);
 	if (COLOR.a > 0.5) {
 		vec3 wall = mix(vec3(dot(base, vec3(0.299, 0.587, 0.114))), base, saturation) * brightness;
+		wall = with_detail(wall, wall_detail(UV, uv_dx, uv_dy, base));
 		vec2 cell = UV / vec2(3.2, 3.8);
 		vec2 id = floor(cell);
 		vec2 f = fract(cell);

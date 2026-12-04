@@ -1,0 +1,58 @@
+// The textures of Dérive, made with alea (github.com/sudo-bngz/alea).
+//
+// Seven grey pictures that repeat without a seam. The game lays them over
+// the colours it already has, as light and shade: grass and soil, rock,
+// asphalt, paving, concrete, brick, foliage (see shaders/detail.gdshaderinc).
+// Middle grey leaves a colour as it is, lighter lightens it, darker darkens.
+//
+// Every seed is another set: other grain, other cracks, other stains.
+// build.sh renders seed 1.
+
+work Textures {
+  let grey = [[0, "#000000"], [1, "#ffffff"]]
+
+  // any field made to repeat: towards each edge it fades into itself
+  // seen one canvas further, so opposite edges are the same
+  let wrap(f) = mix(mix(f, move(f, 1, 0), x), mix(move(f, 0, 1), move(f, 1, 1), x), y)
+
+  // grass and soil: soft patches, fine grain, a few stones
+  let ground = wrap(clouds(scale: 5, detail: 5) * 0.55 + clouds(scale: 22, detail: 3) * 0.30) + grain(0.16) + wrap(scatter(count: 50, size: 0.006)) * 0.25
+  render image(ground, width: 512, palette: grey, range: [0.04, 0.94])
+
+  // rock: tilted strata, with faint cracks
+  let strata = wrap(warp(stripes(count: floor(~between(7, 11)), angle: ~between(78, 102), softness: 0.7), amount: 0.06, scale: 3))
+  let cracks = 1 - threshold(abs(wrap(clouds(scale: 6, detail: 4)) - 0.5), level: 0.02, softness: 0.02)
+  render image(0.10 + strata * 0.36 + wrap(clouds(scale: 9, detail: 4)) * 0.45 + grain(0.10) - cracks * 0.07, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // asphalt: coarse grain, pale chips, patches worn smooth and patches redone darker
+  let chips = wrap(scatter(count: 80, size: 0.004))
+  let worn  = wrap(clouds(scale: 3, detail: 3))
+  let tar   = wrap(clouds(scale: 7, detail: 2))
+  render image(0.44 + grain(0.22) + chips * 0.5 + (worn - 0.5) * 0.22 + (tar - 0.5) * 0.10, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // paving: four slabs across, each its own shade, dark joints
+  let jx = 1 - step(0.035, fract(x * 4)) * step(fract(x * 4), 0.965)
+  let jy = 1 - step(0.035, fract(y * 4)) * step(fract(y * 4), 0.965)
+  let slab = fract(sin(floor(x * 4) * 12.9898 + floor(y * 4) * 78.233) * 43758.5453)
+  render image(0.50 + (slab - 0.5) * 0.16 + grain(0.10) + (wrap(clouds(scale: 7)) - 0.5) * 0.2 - max(jx, jy) * 0.3, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // concrete: cast in panels two across, streaked by rain, with the holes of the formwork
+  let px = 1 - step(0.012, fract(x * 2)) * step(fract(x * 2), 0.988)
+  let py = 1 - step(0.012, fract(y * 2)) * step(fract(y * 2), 0.988)
+  let rain = wrap(zoom(clouds(scale: 14, detail: 3), by: 1)) * wrap(clouds(scale: 2))
+  let streaks = wrap(waves(count: 26, angle: 0, height: 0.004, wiggles: 2, softness: 0.9))
+  let holes = tile(circle(0.25, 0.25, 0.035, 0.01) + circle(0.75, 0.25, 0.035, 0.01) + circle(0.25, 0.75, 0.035, 0.01) + circle(0.75, 0.75, 0.035, 0.01), count: 2)
+  render image(0.48 + (wrap(clouds(scale: 4, detail: 5)) - 0.5) * 0.30 + grain(0.07) + (streaks - 0.5) * 0.10 * rain * 2 - max(px, py) * 0.22 - holes * 0.2, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // brick: eight courses, every other one shifted by half a brick
+  let row  = floor(y * 8)
+  let xs   = x * 4 + 0.5 * (row - 2 * floor(row / 2))
+  let col  = floor(xs) - 4 * floor(floor(xs) / 4)
+  let tone = fract(sin(col * 12.9898 + row * 78.233) * 43758.5453)
+  let mortar = 1 - step(0.09, fract(y * 8)) * step(0.035, fract(xs))
+  render image(0.50 + (tone - 0.5) * 0.26 + grain(0.10) + (wrap(clouds(scale: 6)) - 0.5) * 0.16 - mortar * 0.34, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // foliage: clumps of leaves, light on dark
+  let clumps = wrap(scatter(count: 70, size: 0.03)) * 0.5 + wrap(scatter(count: 80, size: 0.012)) * 0.4
+  render image(0.44 + clumps * 0.5 + (wrap(clouds(scale: 8, detail: 4)) - 0.5) * 0.4 + grain(0.08), width: 512, palette: grey, range: [0.0, 1.0])
+}

@@ -2,7 +2,9 @@
 // vertex colours, as before, plus light of their own.
 //
 // The alpha of a vertex colour says what the surface is:
-//   1.00  an ordinary surface
+//   1.00  an ordinary surface, with the texture its slope and colour call for
+//   0.96  an ordinary surface without texture (cars, people)
+//   0.92  foliage
 //   0.75  glows at night, in its own colour (lamps, headlights)
 //   0.50  a window: dark glass by day, lit in its colour at night
 //   0.00  neon: always glowing
@@ -10,6 +12,7 @@ shader_type spatial;
 render_mode specular_disabled, fog_disabled;
 
 #include "res://shaders/fog.gdshaderinc"
+#include "res://shaders/detail.gdshaderinc"
 
 // 1 for things that can be very tall (see fog.gdshaderinc), 0 for the ground
 uniform float tall = 1.0;
@@ -19,15 +22,44 @@ uniform float brightness = 0.90;
 uniform vec3 glass : source_color = vec3(0.07, 0.09, 0.12);
 
 varying float world_y;
+varying vec3 world_at;
+varying vec3 world_n;
 
 void vertex() {
-	world_y = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+	world_at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	world_y = world_at.y;
 }
 
 void fragment() {
 	vec3 base = vertex_tint(COLOR.rgb, OUTPUT_IS_SRGB);
 	float a = COLOR.a;
 	vec3 graded = mix(vec3(dot(base, vec3(0.299, 0.587, 0.114))), base, saturation) * brightness;
+	if (a > 0.9 && detail > 0.0) {
+		// where the picture is read: from above, or from the side that faces us most
+		vec2 top = world_at.xz;
+		vec2 side = abs(world_n.x) > abs(world_n.z) ? world_at.zy : world_at.xy;
+		vec2 top_dx = dFdx(top);
+		vec2 top_dy = dFdy(top);
+		vec2 side_dx = dFdx(side);
+		vec2 side_dy = dFdy(side);
+		float grey = 0.5;
+		if (a < 0.94) {
+			grey = textureGrad(tex_foliage, (top + world_at.y * 0.37) / 2.0, (top_dx + dFdx(world_at.y) * 0.37) / 2.0, (top_dy + dFdy(world_at.y) * 0.37) / 2.0).r;
+		} else if (a > 0.98) {
+			if (tall < 0.5) {
+				// the land: grass and soil, rock where it is steep
+				float soil = textureGrad(tex_ground, top / 8.0, top_dx / 8.0, top_dy / 8.0).r;
+				float rock = textureGrad(tex_rock, top / 8.0, top_dx / 8.0, top_dy / 8.0).r;
+				grey = mix(rock, soil, smoothstep(0.70, 0.88, world_n.y));
+			} else if (abs(world_n.y) > 0.6) {
+				grey = floor_detail(top, top_dx, top_dy, base);
+			} else {
+				grey = wall_detail(side, side_dx, side_dy, base);
+			}
+		}
+		graded = with_detail(graded, grey);
+	}
 	vec3 albedo = graded;
 	vec3 glow = vec3(0.0);
 	if (a < 0.25) {
