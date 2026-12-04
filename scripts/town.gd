@@ -14,6 +14,7 @@ extends RefCounted
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Props := preload("res://scripts/props.gd")
 const TownPlan := preload("res://scripts/town_plan.gd")
+const RealTown := preload("res://scripts/real_town.gd")
 
 const ASPHALT := Color(0.15, 0.16, 0.18)
 const PAVEMENT := Color(0.40, 0.40, 0.40)
@@ -30,6 +31,7 @@ const WINDOW_COLD := Color(0.55, 0.78, 1.0, Props.WINDOW_LIT)
 const SHOP_LIGHT := Color(0.86, 0.68, 0.44, Props.WINDOW_LIT)
 const BEACON := Color(1.0, 0.10, 0.08, Props.NEON)
 const MANHOLE := Color(0.13, 0.13, 0.14)
+const GROUND := Color(0.30, 0.30, 0.31)      # between the streets of a city read from a map
 
 ## The characters of assets/signs/glyphs.png after the 64 Japanese ones.
 const GLYPH_ORDER := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&-!+*/.'"
@@ -81,6 +83,7 @@ const SIDE_D := [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)]
 
 var gen: WorldGen
 var _props: Props
+var _real: RealTown
 var _parked: Array[Props.Buf] = []
 var _parked_fine: Array[Props.Buf] = []      # the same cars, for the chunks next to the player
 var _lorry: Props.Buf
@@ -316,7 +319,7 @@ func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, 
 	if ground.size() >= 3:
 		var at := Vector3(shift.x, 0.0, shift.y)
 		for i in range(1, ground.size() - 1):
-			Props.tri(b, at + _v3(ground[0], y), at + _v3(ground[i], y), at + _v3(ground[i + 1], y), Vector3.UP, ASPHALT)
+			Props.tri(b, at + _v3(ground[0], y), at + _v3(ground[i], y), at + _v3(ground[i + 1], y), Vector3.UP, GROUND if town.real != null else ASPHALT)
 		# a low wall where the town ends
 		var foot := y - WorldGen.TOWN_SINK - 0.4
 		for i in ground.size():
@@ -325,6 +328,13 @@ func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, 
 			if absf(TownPlan.distance(town.outline, (p + q) * 0.5)) < 0.02:
 				var n := TownPlan.normal(p, q)
 				Props.quad(b, at + _v3(p, foot), at + _v3(q, foot), at + _v3(q, y), at + _v3(p, y), Vector3(n.x, 0.0, n.y), PAVEMENT)
+
+	if town.real != null:
+		# a city read from a map has its own builder
+		if _real == null:
+			_real = RealTown.new(gen, self)
+		_real.add_chunk(b, town, origin, lod)
+		return
 
 	var middle := (lo + hi) * 0.5
 	for block in gen.blocks_near(town, middle, size * 0.5):

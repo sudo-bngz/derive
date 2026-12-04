@@ -61,6 +61,7 @@ water.
 | [docs/architecture.md](docs/architecture.md) | How the code is organised: chunk streaming, threads, levels of detail, rendering choices |
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
 | [docs/towns.md](docs/towns.md) | Towns, cities and country roads: street plans (places, radial avenues, polygon blocks), buildings, industry, street furniture, traffic and walkers |
+| [docs/real-cities.md](docs/real-cities.md) | A real city at the centre of the world, from OpenStreetMap: getting Paris, what is taken from the map, the file format |
 | [docs/atmosphere.md](docs/atmosphere.md) | Day and night, the sky, the haze, giant towers, neon signs, flying cars, steam |
 | [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls, factories) and the map |
 | [docs/sound.md](docs/sound.md) | Ambiences, footsteps and music, made with alea, and how to make them again |
@@ -80,6 +81,8 @@ scripts/
   props.gd             Low-poly tree and house geometry; loads the stones
   town_plan.gd         Street plan of a town: places, avenues, blocks, building lots
   town.gd              Streets, buildings, street furniture, parked cars
+  real_city.gd         A city read from a map (OpenStreetMap): its file, its buildings
+  real_town.gd         Streets, buildings and parks of such a city
   town_life.gd         Moving cars and walkers, flying cars, steam
   interior.gd          Floor plans: rooms, walls, furniture, stairs
   interiors.gd         Entering and leaving buildings, changing floor
@@ -88,6 +91,8 @@ scripts/
   player.gd            VR rig, locomotion, desktop fallback, collisions
 shaders/               Sky, haze, glowing surfaces, tower faces and signs, steam
 assets/signs/          The characters of the neon signs (glyphs.png, build.py)
+assets/cities/         Real cities, converted from OpenStreetMap (Monaco is included)
+tools/osm/             Download a city from OpenStreetMap and convert it
 assets/cars/           The cars, as GLB, made with alea (car.alea, build.sh)
 assets/ads/            Advertisements for the towers' screens, made with alea
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
@@ -102,6 +107,8 @@ Open `main.tscn`, select the `Main` node, and use the Inspector:
 - `world_seed`: any integer gives a different world.
 - `view_radius`: view distance in 64 m chunks (default 10 = 640 m). The main
   performance knob.
+- `real_city`: the real city at the centre of the world (`paris`, once
+  fetched; `monaco` until then; empty for none). See docs/real-cities.md.
 - `sun_shadows`: off by default, too costly for a Quest 2.
 - `start_hour`, `day_minutes`: when the game starts (-1: the real hour) and
   how long a day lasts (24 minutes; 0 stops the clock).

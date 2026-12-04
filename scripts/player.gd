@@ -339,6 +339,24 @@ func _push_out(p: Vector2) -> Vector2:
 				elif deepest < BODY_RADIUS:
 					local += wall * (BODY_RADIUS - deepest)
 			p = town.pos + local
+		elif town.real != null:
+			# any shape: out through the nearest wall
+			for bld in town.real.buildings_near(local, 40.0):
+				if local.distance_to(bld.center) > bld.radius + BODY_RADIUS:
+					continue
+				var nearest := Vector2.ZERO
+				var gap := INF
+				for i in bld.ring.size():
+					var on := Geometry2D.get_closest_point_to_segment(local, bld.ring[i], bld.ring[(i + 1) % bld.ring.size()])
+					if on.distance_to(local) < gap:
+						gap = on.distance_to(local)
+						nearest = on
+				var inside := Geometry2D.is_point_in_polygon(local, bld.ring)
+				if inside:
+					local = nearest + (nearest - local).normalized() * BODY_RADIUS if gap > 0.001 else nearest
+				elif gap < BODY_RADIUS:
+					local = nearest + (local - nearest).normalized() * BODY_RADIUS
+			p = town.pos + local
 
 	var village := gen.village_at(p.x, p.y)
 	if village != null:
