@@ -7,6 +7,8 @@
 // alpha 0.3: a screen showing an advertisement: a film of 64 frames laid
 //          out 8 by 8 on a sheet (assets/ads). UV is the place on the
 //          screen, UV2.y which film, UV2.x where in the film it starts.
+//          A tall screen is several films one above the other: UV.y
+//          counts them, and each has its own film and moment.
 // alpha 0: one character of a sign, taken from the atlas of glyphs.
 shader_type spatial;
 render_mode specular_disabled, fog_disabled;
@@ -60,12 +62,14 @@ void fragment() {
 		float busy = 0.55 + 0.75 * fract(UV2.x * 7.31);
 		glow = lamp * (pane * lit * far * busy * (0.22 + 0.58 * dr_night));
 	} else if (COLOR.a > 0.15) {
-		float frame = mod(floor(TIME * AD_FPS + UV2.x * 64.0), 64.0);
+		float row = floor(UV.y);
+		vec2 place = vec2(UV.x, UV.y - row);
+		float frame = mod(floor(TIME * AD_FPS + UV2.x * 64.0 + row * 23.0), 64.0);
 		vec2 cell = vec2(mod(frame, 8.0), floor(frame / 8.0));
-		vec2 at = (cell + clamp(UV, 0.012, 0.988)) / 8.0;
-		vec3 film = UV2.y < 0.5 ? texture(ad_0, at).rgb : texture(ad_1, at).rgb;
+		vec2 at = (cell + clamp(place, 0.012, 0.988)) / 8.0;
+		vec3 film = mod(UV2.y + row, 2.0) < 0.5 ? texture(ad_0, at).rgb : texture(ad_1, at).rgb;
 		// the rows of a big screen, seen from close
-		float rows = 0.86 + 0.14 * step(0.5, fract(UV.y * 72.0));
+		float rows = 0.86 + 0.14 * step(0.5, fract(place.y * 72.0));
 		albedo = vec3(0.0);
 		glow = film * (rows * 1.15) + 0.02;
 	} else {

@@ -138,9 +138,11 @@ none.
 
 ![A screen on a giant tower](night-screen.jpg)
 
-Screens up to 84 m wide show short films on the long sides of the giant
-towers (six sides in ten) and on the front of some towers of 30 floors and
-more. There are two films, both made with alea
+Whole faces of towers are screens: half of the long sides of the giant
+towers, from above the lobby to the first step (a face can be 80 m wide and
+300 m tall), and the front of some towers of 30 floors and more. A face is
+much taller than a film, so it shows several, one above the other,
+alternating the two films, each stretched to at most 1.6 times its height. There are two films, both made with alea
 (`assets/ads/*.alea`), eight seconds each, looping:
 
 | Film | What it sells |

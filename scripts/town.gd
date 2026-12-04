@@ -451,8 +451,9 @@ static func glyph(b: Props.Buf, center: Vector3, n: Vector3, size: float, which:
 
 ## A screen `w` wide and `h` high centred on `center`, facing `n`, showing
 ## advertisement `film` (0 or 1: see assets/ads), starting `phase` (0 to 1)
-## of the way through.
-static func lit_screen(b: Props.Buf, center: Vector3, n: Vector3, w: float, h: float, film: int, phase: float) -> void:
+## of the way through. With `rows` above 1 the screen is that many films
+## one above the other, alternating.
+static func lit_screen(b: Props.Buf, center: Vector3, n: Vector3, w: float, h: float, film: int, phase: float, rows: int = 1) -> void:
 	var right := Vector3.UP.cross(n).normalized() * (w * 0.5)
 	var up := Vector3(0.0, h * 0.5, 0.0)
 	var mark := Color(1.0, 1.0, 1.0, 0.3)
@@ -461,8 +462,8 @@ static func lit_screen(b: Props.Buf, center: Vector3, n: Vector3, w: float, h: f
 	var tr := center + right + up
 	var br := center + right - up
 	var bl := center - right - up
-	lit_tri(b, tl, tr, br, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), n, mark, extra)
-	lit_tri(b, tl, br, bl, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1), n, mark, extra)
+	lit_tri(b, tl, tr, br, Vector2(0, 0), Vector2(1, 0), Vector2(1, rows), n, mark, extra)
+	lit_tri(b, tl, br, bl, Vector2(0, 0), Vector2(1, rows), Vector2(0, rows), n, mark, extra)
 
 
 ## A sign facing `n`: a column going down from `first`, or a row going to
@@ -760,16 +761,20 @@ func banners(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array) -> v
 			continue
 		var n := TownPlan.normal(p, q)
 		var roll := gen.rand_at(int(bld.seed * 8191.0), i, 91)
-		# a screen for advertisements: on the long sides of a giant tower,
-		# and on the front of some tall ones
+		# advertisements: a whole face of the tower's first tier is a
+		# screen, from above the lobby to the step. On half the long sides
+		# of a giant tower, and on the front of some tall ones.
 		var show := gen.rand_at(int(bld.seed * 8191.0), i, 93)
-		if (bld.mega and length > 30.0 and show < 0.6) or (not bld.mega and bld.floors >= 30 and length > 16.0 and show < 0.4):
-			var wide := minf(length * (0.76 if bld.mega else 0.62), 84.0 if bld.mega else 40.0)
-			var high := wide * 0.5625
-			var middle := clampf(lerpf(34.0, tier_h * 0.6, show * 1.6), high * 0.5 + 9.0, tier_h - high * 0.5 - 3.0)
-			if middle - high * 0.5 > 8.0:
-				lit_screen(b, _v3((p + q) * 0.5 + n * 0.35, middle), Vector3(n.x, 0.0, n.y), wide, high,
-						int(show * 97.0) % 2, fposmod(bld.seed * 5.0 + i * 0.31, 1.0))
+		if (bld.mega and length > 24.0 and show < 0.5) or (not bld.mega and bld.floors >= 30 and length > 14.0 and show < 0.35):
+			var foot := 9.0
+			var high := tier_h - foot - 2.0
+			var wide := length - 1.0
+			if high > 12.0:
+				# a face is much taller than a film: several, one above
+				# the other, each stretched to at most 1.6 times its height
+				var rows := maxi(1, roundi(high / (wide * 0.5625 * 1.6)))
+				lit_screen(b, _v3((p + q) * 0.5 + n * 0.35, foot + high * 0.5), Vector3(n.x, 0.0, n.y), wide, high,
+						int(show * 97.0) % 2, fposmod(bld.seed * 5.0 + i * 0.31, 1.0), rows)
 				continue
 		var size := clampf(length * 0.16, 2.2, 13.0 if bld.mega else 5.0)
 		var letters := 3 + int(roll * 4.99)
