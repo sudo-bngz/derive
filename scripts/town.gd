@@ -421,11 +421,11 @@ static func lit_tri(b: Props.Buf, p0: Vector3, p1: Vector3, p2: Vector3, t0: Vec
 
 ## A wall from p to q, between two heights, whose windows the shader draws.
 ## `seed` (0 to 1) gives each building its own pattern of lit windows.
-static func lit_wall(b: Props.Buf, p: Vector2, q: Vector2, y0: float, y1: float, col: Color, seed: float) -> void:
+static func lit_wall(b: Props.Buf, p: Vector2, q: Vector2, y0: float, y1: float, col: Color, seed: float, glass: bool = false) -> void:
 	var n := TownPlan.normal(p, q)
 	var hint := Vector3(n.x, 0.0, n.y)
 	var w := p.distance_to(q)
-	var extra := Vector2(seed, 0.0)
+	var extra := Vector2(seed, 1.0 if glass else 0.0)
 	var wall := Color(col.r, col.g, col.b, 1.0)
 	var a := _v3(p, y0)
 	var c := _v3(q, y1)
@@ -434,10 +434,10 @@ static func lit_wall(b: Props.Buf, p: Vector2, q: Vector2, y0: float, y1: float,
 
 
 ## Walls of light around a polygon, and an ordinary lid on top.
-func _lit_prism(b: Props.Buf, pts: PackedVector2Array, y0: float, y1: float, wall: Color, top: Color, seed: float) -> void:
+func _lit_prism(b: Props.Buf, pts: PackedVector2Array, y0: float, y1: float, wall: Color, top: Color, seed: float, glass: bool = false) -> void:
 	var count := pts.size()
 	for i in count:
-		lit_wall(b, pts[i], pts[(i + 1) % count], y0, y1, wall, seed)
+		lit_wall(b, pts[i], pts[(i + 1) % count], y0, y1, wall, seed, glass)
 	for i in range(1, count - 1):
 		Props.tri(b, _v3(pts[0], y1), _v3(pts[i], y1), _v3(pts[i + 1], y1), Vector3.UP, top)
 
@@ -477,6 +477,60 @@ static func lit_screen(b: Props.Buf, center: Vector3, n: Vector3, w: float, h: f
 	var bl := center - right - up
 	lit_tri(b, tl, tr, br, Vector2(0, 0), Vector2(1, 0), Vector2(1, rows), n, mark, extra)
 	lit_tri(b, tl, br, bl, Vector2(0, 0), Vector2(1, rows), Vector2(0, rows), n, mark, extra)
+
+
+## Whether a building is a wall of glass: three towers in four, four low
+## buildings in ten. The far skyline asks the same question.
+static func is_glass(seed: float, tower: bool) -> bool:
+	return fposmod(seed * 11.0, 1.0) < (0.75 if tower else 0.4)
+
+
+# ------------------------------------------------------- poles and wires
+
+const POLE := Color(0.40, 0.40, 0.38)
+const WIRE := Color(0.035, 0.035, 0.04, Props.PLAIN)
+## Where the wires hold on to a pole: across the street's direction, and up.
+const WIRE_HOLDS := [Vector2(-0.75, 8.05), Vector2(0.0, 8.35), Vector2(0.75, 8.05), Vector2(0.45, 6.1)]
+
+
+## A utility pole as in a Japanese street: concrete, two crossarms, and on
+## some a transformer. `along` is the direction its wires run.
+static func utility_pole(b: Props.Buf, base: Vector3, along: Vector2, transformer: bool) -> void:
+	var across := Vector2(-along.y, along.x)
+	Props.box(b, base, Vector3(0.22, 8.4, 0.22), POLE, true)
+	box_along(b, base + Vector3(0.0, 7.9, 0.0), across, 1.8, 0.1, 0.1, POLE.darkened(0.3))
+	box_along(b, base + Vector3(0.0, 7.2, 0.0), across, 1.2, 0.08, 0.08, POLE.darkened(0.3))
+	for hold: Vector2 in [Vector2(-0.75, 8.0), Vector2(0.75, 8.0)]:
+		Props.box(b, base + Vector3(across.x * hold.x, hold.y, across.y * hold.x), Vector3(0.08, 0.14, 0.08), Color(0.75, 0.75, 0.72), true)
+	if transformer:
+		var side := Vector3(across.x, 0.0, across.y) * 0.42
+		Props.box(b, base + side + Vector3(0.0, 6.2, 0.0), Vector3(0.46, 0.8, 0.46), Color(0.50, 0.52, 0.50), true)
+		Props.box(b, base + side + Vector3(0.0, 7.0, 0.0), Vector3(0.12, 0.25, 0.12), Color(0.75, 0.75, 0.72), true)
+
+
+## The wires from one pole to the next: three thin ones at the top and a
+## thick cable below, each hanging a little.
+static func wires(b: Props.Buf, from: Vector3, to: Vector3) -> void:
+	var run := Vector2(to.x - from.x, to.z - from.z)
+	var length := run.length()
+	if length < 1.0:
+		return
+	var across := Vector2(-run.y, run.x) / length
+	for k in WIRE_HOLDS.size():
+		var hold: Vector2 = WIRE_HOLDS[k]
+		var shift := Vector3(across.x * hold.x, hold.y, across.y * hold.x)
+		wire(b, from + shift, to + shift, length * (0.018 if k < 3 else 0.03), 0.035 if k < 3 else 0.09)
+
+
+## One wire, hanging by `sag` in the middle: a ribbon in four pieces.
+static func wire(b: Props.Buf, from: Vector3, to: Vector3, sag: float, thick: float) -> void:
+	var up := Vector3(0.0, thick * 0.5, 0.0)
+	var previous := from
+	for k in range(1, 5):
+		var t := k / 4.0
+		var next := from.lerp(to, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
+		Props.quad(b, previous - up, next - up, next + up, previous + up, Vector3(to.z - from.z, 0.0, from.x - to.x), WIRE)
+		previous = next
 
 
 ## A sign facing `n`: a column going down from `first`, or a row going to
@@ -592,9 +646,12 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 
 	var w := bld.width
 	var h := bld.height
-	if lod > 1:
-		# far away the shader draws the windows, some of them lit
-		_lit_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color, bld.seed)
+	# in a city, four buildings in ten are modern: walls of glass
+	# (five floors and more: a town's houses stay as they are)
+	var modern: bool = bld.floors >= 5 and is_glass(bld.seed, false)
+	if lod > 1 or modern:
+		# the shader draws the windows, some of them lit
+		_lit_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color, bld.seed, modern)
 	else:
 		_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color)
 	var roof := TownPlan.inset(pts, 0.5 if bld.mansard else 0.35)
@@ -617,7 +674,7 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 		door_x = w * 0.5 - 1.3
 	var bays := maxi(1, int(w / 2.8))
 	var bay_w := w / bays
-	for f in range(1, bld.floors):
+	for f in range(1, 1 if modern else bld.floors):
 		var wy := 3.6 + (f - 1) * 3.0 + 1.7
 		for k in bays:
 			var x := -w * 0.5 + (k + 0.5) * bay_w
@@ -728,7 +785,7 @@ func _tower(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array, lod: 
 			break
 		top = tier
 		var y1 := h * tier_top(bld.tiers, k)
-		_lit_prism(b, tier, y0, y1, bld.wall_color, bld.wall_color.darkened(0.3), bld.seed)
+		_lit_prism(b, tier, y0, y1, bld.wall_color, bld.wall_color.darkened(0.3), bld.seed, is_glass(bld.seed, true))
 		if bld.mega or (bld.floors >= 24 and lod <= 2):
 			# a ring of light under the step
 			var band := 1.6 if bld.mega else 0.7
@@ -1085,6 +1142,21 @@ func _street_side(b: Props.Buf, block: WorldGen.Block, edge: int, length: float,
 		k += 1
 	if length < 16.0 or road < 1.0:
 		return
+
+	# poles and wires along the smaller streets, as in a Japanese town: a
+	# line of poles on the kerb, wires from one to the next, and a line
+	# down to the fronts
+	if road < 17.0 and length >= 20.0 and gen.rand_at(seed_x, seed_z, 9) < 0.75:
+		var poles := maxi(2, roundi((length - 7.0) / 26.0) + 1)
+		var last := Vector3.ZERO
+		for i in poles:
+			var at := Vector3(lerpf(-half_len + 3.5, half_len - 3.5, float(i) / (poles - 1)), curb, 0.32)
+			utility_pole(b, at, onward, gen.rand_at(seed_x + i, seed_z, 10) < 0.4)
+			if i > 0:
+				wires(b, last, at)
+			if gen.rand_at(seed_x + i, seed_z, 11) < 0.7:
+				wire(b, at + Vector3(0.0, 6.1, 0.0), at + Vector3(2.0 + 3.0 * gen.rand_at(seed_x + i, seed_z, 12), 4.4, WorldGen.SIDEWALK - 0.05), 0.25, 0.05)
+			last = at
 
 	# traffic light at the end of the side, facing the oncoming lane
 	_traffic_light(b, Vector3(half_len - 0.7, curb, 0.7), -onward)

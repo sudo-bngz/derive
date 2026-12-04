@@ -12,7 +12,7 @@ alea textures.alea --seed "$SEED" -o "$out" > /dev/null
 base="$out/textures-$(printf '%016x' "$SEED")"
 ffmpeg -v error -y -i "$base.png" -pix_fmt gray ground.png
 n=1
-for name in rock asphalt paving concrete brick foliage; do
+for name in rock asphalt paving concrete brick glass foliage; do
   ffmpeg -v error -y -i "$base-$n.png" -pix_fmt gray "$name.png"
   n=$((n + 1))
 done

@@ -1,8 +1,9 @@
 // The textures of Dérive, made with alea (github.com/sudo-bngz/alea).
 //
-// Seven grey pictures that repeat without a seam. The game lays them over
+// Eight grey pictures that repeat without a seam. The game lays them over
 // the colours it already has, as light and shade: grass and soil, rock,
-// asphalt, paving, concrete, brick, foliage (see shaders/detail.gdshaderinc).
+// asphalt, paving, concrete, brick, foliage, and what a wall of glass
+// reflects (see shaders/detail.gdshaderinc).
 // Middle grey leaves a colour as it is, lighter lightens it, darker darkens.
 //
 // Every seed is another set: other grain, other cracks, other stains.
@@ -51,6 +52,10 @@ work Textures {
   let tone = fract(sin(col * 12.9898 + row * 78.233) * 43758.5453)
   let mortar = 1 - step(0.09, fract(y * 8)) * step(0.035, fract(xs))
   render image(0.50 + (tone - 0.5) * 0.26 + grain(0.10) + (wrap(clouds(scale: 6)) - 0.5) * 0.16 - mortar * 0.34, width: 512, palette: grey, range: [0.0, 1.0])
+
+  // glass: what a wall of glass reflects, slanting bands of sky and cloud
+  let bands = wrap(waves(count: floor(~between(3, 6)), angle: ~between(25, 50), height: 0.05, wiggles: 2, softness: 1))
+  render image(0.5 + (bands - 0.5) * 0.5 + (wrap(clouds(scale: 3, detail: 3)) - 0.5) * 0.5, width: 512, palette: grey, range: [0.0, 1.0])
 
   // foliage: clumps of leaves, light on dark
   let clumps = wrap(scatter(count: 70, size: 0.03)) * 0.5 + wrap(scatter(count: 80, size: 0.012)) * 0.4

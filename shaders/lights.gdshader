@@ -3,7 +3,9 @@
 // alpha 1: a wall. Its windows are drawn here, from UV (metres along the
 //          wall, metres up), not built: a tower 800 m tall costs the same
 //          as a shed. Some are lit, more of them at night. UV2.x tells
-//          one building from the next.
+//          one building from the next. UV2.y is the kind of wall: 0
+//          masonry with windows, 1 a wall of glass (panes from floor to
+//          ceiling between thin frames, reflecting the sky).
 // alpha 0.3: a screen showing an advertisement: a film of 64 frames laid
 //          out 8 by 8 on a sheet (assets/ads). UV is the place on the
 //          screen, UV2.y which film, UV2.x where in the film it starts.
@@ -43,11 +45,15 @@ void fragment() {
 	vec2 uv_dy = dFdy(UV);
 	if (COLOR.a > 0.5) {
 		vec3 wall = mix(vec3(dot(base, vec3(0.299, 0.587, 0.114))), base, saturation) * brightness;
-		wall = with_detail(wall, wall_detail(UV, uv_dx, uv_dy, base));
-		vec2 cell = UV / vec2(3.2, 3.8);
+		float glassy = step(0.5, UV2.y);
+		float stone = wall_detail(UV, uv_dx, uv_dy, base);
+		float mirror = textureGrad(tex_glass, UV / 24.0, uv_dx / 24.0, uv_dy / 24.0).r;
+		wall = mix(with_detail(wall, stone), wall * 0.5, glassy);
+		vec2 cell = UV / vec2(mix(3.2, 1.6, glassy), 3.8);
 		vec2 id = floor(cell);
 		vec2 f = fract(cell);
-		float pane = step(0.10, f.x) * step(f.x, 0.90) * step(0.26, f.y) * step(f.y, 0.80);
+		vec4 edge = mix(vec4(0.10, 0.90, 0.26, 0.80), vec4(0.035, 0.965, 0.07, 0.93), glassy);
+		float pane = step(edge.x, f.x) * step(f.x, edge.y) * step(edge.z, f.y) * step(f.y, edge.w);
 		// far away the windows are smaller than a pixel: show their average
 		float sharp = clamp(1.6 - 2.2 * max(fwidth(cell.x), fwidth(cell.y)), 0.0, 1.0);
 		float share = 0.10 + 0.30 * dr_night;
@@ -55,10 +61,12 @@ void fragment() {
 		vec2 key = id + vec2(floor(UV2.x * 997.0 + 0.5), floor(UV2.x * 613.0 + 0.5));
 		float roll = hash(key);
 		float lit = mix(share, step(roll, share), sharp);
-		pane = mix(0.43, pane, sharp);
+		pane = mix(mix(0.43, 0.80, glassy), pane, sharp);
 		float tone = hash(key.yx + 7.0);
 		vec3 lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.55, 0.80, 1.0), step(0.72, tone));
-		albedo = mix(wall, wall * 0.34 + vec3(0.03, 0.04, 0.055), pane);
+		// glass takes the colour of the sky it faces, in slanting bands
+		vec3 sky = mix(vec3(0.04, 0.07, 0.11), dr_fog_color.rgb * 1.12 + vec3(0.0, 0.02, 0.06), 0.38 + 0.6 * mirror) + base * 0.10;
+		albedo = mix(wall, mix(wall * 0.34 + vec3(0.03, 0.04, 0.055), sky, glassy), pane);
 		// too far to tell windows apart, their lights run together and carry
 		float far = mix(1.5, 1.0, sharp);
 		lamp = mix(vec3(0.88, 0.74, 0.55), lamp * (0.55 + 0.45 * fract(tone * 7.0)), sharp);

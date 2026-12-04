@@ -129,6 +129,16 @@ func _street(b: Props.Buf, cell: RealCity.Cell, i: int, shift: Vector3, lod: int
 		tools._lamp(b, shift + _v3(at, 0.0), -side * sign)
 		k += 1
 
+	# poles and wires along the smaller streets, as in a Japanese town: one
+	# side of the street, a pole where each piece starts, wires to the next
+	if kind >= RealCity.TERTIARY and kind <= RealCity.LIVING:
+		var kerb := side * ((half + 0.9) * (1.0 if street % 2 == 0 else -1.0))
+		var from := shift + _v3(a + kerb, 0.0)
+		var to := shift + _v3(q + kerb, 0.0)
+		if length >= 6.0:
+			tools.utility_pole(b, from, d, gen.rand_at(street, int(start), 87) < 0.35)
+		tools.wires(b, from, to)
+
 	# a manhole here and there; town_life.gd makes some of them steam
 	var hole := manhole(a, q, street)
 	if hole.z >= 0.0:
@@ -209,7 +219,7 @@ func _wall(b: Props.Buf, p: Vector2, q: Vector2, shift: Vector3, h: float, bld: 
 	var normal := TownPlan.normal(p, q)
 	var hint := Vector3(normal.x, 0.0, normal.y)
 	var w := p.distance_to(q)
-	var extra := Vector2(bld.seed, 0.0)
+	var extra := Vector2(bld.seed, 1.0 if tools.is_glass(bld.seed, bld.tower) and not bld.special else 0.0)
 	var col := Color(bld.wall.r, bld.wall.g, bld.wall.b, 1.0)
 	var a := shift + _v3(p, -0.5)
 	var c := shift + _v3(q, h)

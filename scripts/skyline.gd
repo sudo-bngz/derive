@@ -86,7 +86,7 @@ func _build(city: WorldGen.Town) -> void:
 			for p: Vector2 in bld.ring:
 				thin.push_back(p + (middle - p).normalized() * THINNER)
 			for i in count:
-				Town.lit_wall(buf, thin[i], thin[(i + 1) % count], city.h + FROM, top, bld.wall, bld.seed)
+				Town.lit_wall(buf, thin[i], thin[(i + 1) % count], city.h + FROM, top, bld.wall, bld.seed, Town.is_glass(bld.seed, true))
 			for t in range(0, bld.tris.size(), 3):
 				Town.lit_tri(buf, Town._v3(thin[bld.tris[t]], top), Town._v3(thin[bld.tris[t + 1]], top), Town._v3(thin[bld.tris[t + 2]], top),
 						Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector3.UP, bld.wall.darkened(0.3), Vector2.ZERO)
@@ -109,7 +109,7 @@ func _build(city: WorldGen.Town) -> void:
 				var y1 := bld.height * Town.tier_top(bld.tiers, k)
 				if y1 > y0:
 					for i in tier.size():
-						Town.lit_wall(part, tier[i], tier[(i + 1) % tier.size()], y0, y1, bld.wall_color, bld.seed)
+						Town.lit_wall(part, tier[i], tier[(i + 1) % tier.size()], y0, y1, bld.wall_color, bld.seed, Town.is_glass(bld.seed, true))
 					# a lid: no windows on it (its UV never leaves one corner of a pane)
 					for i in range(1, tier.size() - 1):
 						Town.lit_tri(part, Town._v3(tier[0], y1), Town._v3(tier[i], y1), Town._v3(tier[i + 1], y1),

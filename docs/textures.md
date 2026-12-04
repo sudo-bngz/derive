@@ -1,10 +1,10 @@
 # Textures
 
 Everything in Dérive is coloured by vertex; the textures add grain to those
-colours. There are seven, all made with alea
+colours. There are eight, all made with alea
 (`assets/textures/textures.alea`), all grey, all repeating without a seam.
 
-![Ground, rock, asphalt, paving, concrete, brick, foliage](textures-sheet.jpg)
+![Ground, rock, asphalt, paving, concrete, brick, glass, foliage](textures-sheet.jpg)
 
 This runs in Godot 4.7.2 in desktop mode. It has not been tried on a headset.
 
@@ -28,7 +28,8 @@ what stands (`shaders/detail.gdshaderinc`). Each repeats every 2, 4 or 8 m.
 | Asphalt | Flat surfaces of towns that are dark: streets, flat roofs | 4 m |
 | Paving | Flat surfaces of towns that are light: sidewalks, places | 4 m (slabs of 1 m) |
 | Concrete | Walls | 4 m (panels of 2 m) |
-| Brick | Walls whose paint is warm and light | 2 m (courses of 25 cm) |
+| Brick | Walls painted brick red only (one wall colour in six) | 2 m (courses of 25 cm) |
+| Glass | What a wall of glass reflects: slanting bands of sky and cloud | 24 m |
 | Foliage | The crowns of trees | 2 m |
 
 Which one a surface gets is decided in the shader from its slope and its
@@ -39,6 +40,17 @@ for cars and people.
 
 The faces of towers and of every building of a real city, whose windows the
 shader draws, get the same concrete or brick between their windows.
+
+## Walls of glass
+
+![A wall of glass on the right, concrete on the left](glass-wall.jpg)
+
+Many buildings are modern: three towers in four, and four in ten of the
+lower buildings of a city (five floors and more; all those of a real
+city). Their walls are glass from floor to ceiling between thin dark
+frames, 1.6 m apart. The glass takes the colour of the sky of the hour,
+in the slanting bands of the glass texture, and its rooms light up at
+night like any window. `is_glass()` in `town.gd` sets the shares.
 
 ![A street of Monaco, from the map](textures-real.jpg)
 
@@ -79,5 +91,6 @@ take 1.4 MB in the repository.
 - Interiors, water and the sky have no texture.
 - The choice between brick and concrete, or paving and asphalt, follows the
   colour: a pale roof gets paving slabs.
+- A wall of glass reflects the sky's colour, not what stands in front of it.
 - Road markings and signs take the texture of what they are on.
 - A texture that repeats every few metres shows its repetition from above.
