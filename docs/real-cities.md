@@ -12,31 +12,36 @@ Status: the whole chain works and is tested on **Monaco** (real data,
 1 342 buildings), which ships in the repository, and on a 10 × 13 km test
 city made by repeating Monaco (24 724 buildings). **Paris has to be fetched
 on your computer** (below): the workspace this was written in cannot reach
-the OpenStreetMap servers, so the download itself and Paris's own data
-have not been tried. Nothing has been tried on a headset.
+the OpenStreetMap servers, so neither download route nor Paris's own data
+has been tried from here. Nothing has been tried on a headset.
 
 ![A street of Monaco in the game](real-street.jpg)
 
 ## Getting Paris
 
 ```sh
-python3 -m pip install shapely mapbox-earcut numpy   # once
-python3 tools/osm/fetch.py paris      # downloads, a few minutes, about 200 MB in tools/osm/cache/
-python3 tools/osm/convert.py paris    # writes assets/cities/paris.city, about 15 MB
-python3 tools/osm/preview.py paris    # optional: a picture of the result (needs Pillow)
+python3 -m pip install shapely mapbox-earcut numpy osmium   # once
+python3 tools/osm/fetch.py paris --extract   # downloads Ile-de-France from Geofabrik (about 350 MB), cuts Paris out
+python3 tools/osm/convert.py paris           # writes assets/cities/paris.city, about 15 MB
+python3 tools/osm/preview.py paris           # optional: a picture of the result (needs Pillow)
 ```
 
 Then start the game. `real_city` on the `Main` node is `paris` by default;
 while `paris.city` is missing the game uses `monaco`. Set it to an empty
 text for a world with invented cities only.
 
-`fetch.py` asks the Overpass API for Paris in 25 parts and cuts the result
-along the city's administrative boundary, so the city is Paris inside the
-ring road, about 10 km across. If Overpass refuses or times out, download
-an extract instead (for example Île-de-France from download.geofabrik.de)
-and run `python3 tools/osm/pbf_to_json.py file.osm.pbf paris 48.8155 2.2241 48.9022 2.4699`
-(needs `pip install osmium`), then `convert.py paris`. Without the boundary
-the city is the whole box.
+The city is cut along its administrative boundary: Paris inside the ring
+road, about 10 km across.
+
+There is a second route, without `--extract`: `fetch.py paris` asks the
+Overpass API directly, in 36 parts, and needs no `osmium`. The public
+Overpass servers are often overloaded and answer with errors 429, 502 or
+504; the parts that do arrive are kept in `tools/osm/cache/paris-parts/`,
+so running the command again goes on where it stopped. Use it if the
+extract route fails.
+
+If you already have an extract, cut the city out of it yourself:
+`python3 tools/osm/pbf_to_json.py file.osm.pbf paris 48.8155 2.2241 48.9022 2.4699`.
 
 To add another city, add its box to `CITIES` in `fetch.py`.
 

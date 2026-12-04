@@ -168,7 +168,9 @@ def main() -> None:
     for element in elements:
         if element.get("tags", {}).get("derive:boundary") == "yes":
             shapes = [make_valid(Polygon(outer)) for outer, _ in polygons_of(element)]
-            if shapes:
+            # an extract can hold several whole boundaries (small towns
+            # next to the city): the city's is the largest
+            if shapes and (edge is None or unary_union(shapes).area > edge.area):
                 edge = unary_union(shapes)
     if edge is None or edge.is_empty:
         edge = box((west - lon0) * kx, -(north - lat0) * kz, (east - lon0) * kx, -(south - lat0) * kz)
