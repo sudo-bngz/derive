@@ -19,16 +19,16 @@ work Textures {
   let ground = wrap(clouds(scale: 5, detail: 5) * 0.55 + clouds(scale: 22, detail: 3) * 0.30) + grain(0.16) + wrap(scatter(count: 50, size: 0.006)) * 0.25
   render image(ground, width: 512, palette: grey, range: [0.04, 0.94])
 
-  // rock: tilted strata, broken by cracks
+  // rock: tilted strata, with faint cracks
   let strata = wrap(warp(stripes(count: floor(~between(7, 11)), angle: ~between(78, 102), softness: 0.7), amount: 0.06, scale: 3))
   let cracks = 1 - threshold(abs(wrap(clouds(scale: 6, detail: 4)) - 0.5), level: 0.02, softness: 0.02)
-  render image(0.10 + strata * 0.36 + wrap(clouds(scale: 9, detail: 4)) * 0.45 + grain(0.10) - cracks * 0.16, width: 512, palette: grey, range: [0.0, 1.0])
+  render image(0.10 + strata * 0.36 + wrap(clouds(scale: 9, detail: 4)) * 0.45 + grain(0.10) - cracks * 0.07, width: 512, palette: grey, range: [0.0, 1.0])
 
-  // asphalt: coarse grain, pale chips, worn patches, a few cracks
+  // asphalt: coarse grain, pale chips, patches worn smooth and patches redone darker
   let chips = wrap(scatter(count: 80, size: 0.004))
   let worn  = wrap(clouds(scale: 3, detail: 3))
-  let split = 1 - threshold(abs(wrap(clouds(scale: 4, detail: 5)) - 0.5), level: 0.005, softness: 0.006)
-  render image(0.42 + grain(0.22) + chips * 0.5 + (worn - 0.5) * 0.3 - split * 0.22, width: 512, palette: grey, range: [0.0, 1.0])
+  let tar   = wrap(clouds(scale: 7, detail: 2))
+  render image(0.44 + grain(0.22) + chips * 0.5 + (worn - 0.5) * 0.22 + (tar - 0.5) * 0.10, width: 512, palette: grey, range: [0.0, 1.0])
 
   // paving: four slabs across, each its own shade, dark joints
   let jx = 1 - step(0.035, fract(x * 4)) * step(fract(x * 4), 0.965)

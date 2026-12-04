@@ -48,7 +48,7 @@ shader draws, get the same concrete or brick between their windows.
 
 ```sh
 assets/textures/build.sh          # seed 1, the set in the repository
-SEED=7 assets/textures/build.sh   # another set: other grain, cracks, stains
+SEED=7 assets/textures/build.sh   # another set: other grain, patches, stains
 ```
 
 Needs alea and ffmpeg (ffmpeg only stores the pictures as grey). In
