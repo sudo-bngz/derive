@@ -15,7 +15,7 @@ const AMBIENCES := ["country", "city", "indoor", "water"]
 const STEP_VARIANTS := 4
 const WALK_STRIDE := 1.5           # metres between two footsteps (walking is brisk: 4 m/s)
 const RUN_STRIDE := 2.6
-const MUSIC_GAP := Vector2(25.0, 70.0)    # seconds of silence between two pieces
+const MUSIC_GAP := Vector2(15.0, 45.0)    # seconds of silence between two pieces
 
 ## Overall loudness, 0 to 1.
 @export_range(0.0, 1.0) var volume := 0.8

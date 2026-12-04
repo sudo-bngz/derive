@@ -110,11 +110,19 @@ chunk in a city costs one more draw call than before.
 
 ![A side street at night](night-street.jpg)
 
-Signs use the 64 characters of `assets/signs/glyphs.png`, which
-`assets/signs/build.py` draws with the Noto Sans CJK font: kanji such as 光
-(light), 夢 (dream), 龍 (dragon), 茶 (tea), 薬 (medicine), and some katakana.
-Each sign strings a few of them together by chance, so the names mean
-nothing.
+Signs use the characters of `assets/signs/glyphs.png`, which
+`assets/signs/build.py` draws with the Noto Sans CJK font: 64 Japanese
+characters, kanji such as 光 (light), 夢 (dream), 龍 (dragon), 茶 (tea), 薬
+(medicine) and some katakana, then the capitals, the digits and a few marks.
+
+A sign is in one of two languages. In Japanese it strings a few characters
+together by chance, so the name means nothing. In English it says what the
+place is: half of the shops (GROCERY, DRUGS, NOODLES, RECORDS, 24H MARKET…,
+40 words in `SHOP_WORDS` in `town.gd`) and nearly half of the vertical signs
+(HOTEL, BAR, PAWN, OPEN…, `BLADE_WORDS`). The word is drawn by chance: it
+does not say what is inside the building.
+
+![A shop with its name in English](english-sign.jpg)
 
 | Sign | Where |
 |------|-------|
@@ -125,6 +133,32 @@ nothing.
 
 Some signs pulse slowly and a few flicker. Small towns and villages have
 none.
+
+## Advertisements
+
+![A screen on a giant tower](night-screen.jpg)
+
+Whole faces of towers are screens: half of the long sides of the giant
+towers, from above the lobby to the first step (a face can be 80 m wide and
+300 m tall), and the front of some towers of 30 floors and more. A face is
+much taller than a film, so it shows several, one above the other,
+alternating the two films, each stretched to at most 1.6 times its height. There are two films, both made with alea
+(`assets/ads/*.alea`), eight seconds each, looping:
+
+| Film | What it sells |
+|------|---------------|
+| `ubik.alea` | UBIK, the spray from Philip K. Dick's novel: the can and its cloud, "in every home", a halo. The slogans are ours, not the book's |
+| `orbital.alea` | Orbital Lines, an invented company: a ringed planet and a ship, "leave tonight", a departure board |
+
+alea renders each film as a small video (256 × 144, 8 frames a second);
+`assets/ads/build.sh` lays its 64 frames out on one sheet, 8 by 8, and
+`shaders/lights.gdshader` shows the frame of the moment. That costs one
+texture per film (about 9 MB of video memory each) and no video decoding.
+Every seed is another cut of each film.
+
+To add a film: write its `.alea`, add it to `build.sh`, to `ADS` in
+`terrain.gd`, a sampler `ad_2` in the shader, and raise the `% 2` in
+`banners()` in `town.gd`. The films have no sound.
 
 ## In the air and on the ground
 
@@ -151,12 +185,11 @@ Measured in desktop mode at the default view distance, in the start city:
 
 | View | Triangles | Draw calls |
 |------|-----------|------------|
-| On an avenue | about 156 000 | 355 |
-| Among the giant towers | about 120 000 | 220 |
-| 240 m above the tower district | about 102 000 | 320 |
+| On an avenue | about 190 000 | 358 |
+| Above the tower district, facing a screen | about 166 000 | 326 |
 
-Draw calls are higher than before on an avenue (355 against 270), because of
-the third surface. None of this has been measured on a Quest 2. If it is too
+Draw calls rose with the third surface (358 on an avenue against 270
+before it), and triangles with the shaped cars (190 000 against 156 000). None of this has been measured on a Quest 2. If it is too
 much there, lower `view_radius` first.
 
 ## A note on colours

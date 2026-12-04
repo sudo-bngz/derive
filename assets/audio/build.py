@@ -99,7 +99,7 @@ for prefix, name in (("country", "music_country"), ("city", "music_city")):
     for path in sorted(SRC.glob(f"{prefix}-*.wav")):
         seed = int(path.stem.split("-")[1], 16)
         out = DST / f"{name}_{seed}.ogg"
-        write_ogg(out, music(read(path), 0.10), 5)
+        write_ogg(out, music(read(path), 0.10), 3)
         made.append(out)
 
 for out in made:

@@ -1,0 +1,51 @@
+// A car for the streets of Dérive, made with alea (github.com/sudo-bngz/alea).
+//
+// The body is a relief seen from above: the field is the height of the car
+// at each point, 0 on the road and 1 at the roof (1.45 m). The canvas is
+// 5 m wide; the car lies along it, its nose at the bottom. Heights give the
+// colours: white up to the beltline (the game tints it, one colour per car),
+// dark glass above, roof included.
+//
+// The wheel is a short cylinder with a tread; the game lays it on its side.
+// Every seed is another model: longer or shorter hood, higher or lower
+// beltline, a faster or squarer back. Run build.sh to make them again.
+
+work Car {
+  let half_w = ~between(0.186, 0.196)          // half the width: 1.86 to 1.96 m
+  let nose   = ~between(0.60, 0.66)            // where the hood starts to fall
+  let screen = ~between(0.48, 0.53)            // foot of the windscreen's slope
+  let back   = ~between(0.08, 0.16)            // where the rear glass starts to rise
+  let belt   = ~between(0.61, 0.65)            // height of the beltline
+
+  // the outline: a rounded rectangle, rounder at the nose and the tail
+  let a = (x - 0.5) / half_w
+  let b = (y - 0.5) / 0.475
+  let plan = 1 - smoothstep(0.72, 1.0, a * a * a * a + b * b * b * b * b * b)
+
+  // the body: lower at the nose, a little lower at the tail, wide shoulders
+  let hood  = belt - 0.15 * smoothstep(nose, 0.97, y)
+  let tail  = 0.05 * (1 - smoothstep(0.03, 0.14, y))
+  let wings = 0.035 * smoothstep(0.10, 0.17, abs(x - 0.5)) * (glow(0.5, 0.80, 0.5) + glow(0.5, 0.17, 0.5))
+
+  // the cabin: sloping glass all round, a long rear window
+  let sides = 1 - smoothstep(0.095, 0.172, abs(x - 0.5))
+  let glass = smoothstep(back, back + 0.17, y) * (1 - smoothstep(screen, screen + 0.17, y))
+
+  let height = plan * (hood - tail + wings + (1 - belt) * sides * glass)
+
+  render sculpture(height, format: "glb", unit: "m", shape: "tile", mode: "surface",
+                   side: 5, relief: 0.29, resolution: 31, range: [0, 1],
+                   palette: ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff",
+                             "#f4f4f4", "#12161d", "#12161d", "#0c0f14", "#0c0f14"])
+
+  // the same body with fewer points, for the cars parked along the streets
+  render sculpture(height, format: "glb", unit: "m", shape: "tile", mode: "surface",
+                   side: 5, relief: 0.29, resolution: 21, range: [0, 1],
+                   palette: ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff",
+                             "#f4f4f4", "#12161d", "#12161d", "#0c0f14", "#0c0f14"])
+
+  // a wheel: 68 cm across, 24 cm wide, a tread of grooves
+  render sculpture(0.5 + 0.5 * sin(x * tau * 4), format: "glb", unit: "m", shape: "cylinder",
+                   side: 0.68, height: 0.24, resolution: 8, relief: 0.02,
+                   palette: ["#0b0b0c", "#1a1a1c"])
+}

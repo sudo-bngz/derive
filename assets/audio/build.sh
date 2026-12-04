@@ -13,7 +13,7 @@ out=$(mktemp -d)
 for seed in 1 2 3 4; do
   alea sounds.alea --seed "$seed" -o "$out" > /dev/null
 done
-for seed in 1 2 3; do
+for seed in 1 2; do
   alea music-country.alea --seed "$seed" -o "$out" > /dev/null
 done
 for seed in 1 2; do

@@ -1,38 +1,47 @@
 // Dérive: music for the city.
 //
-// More pulse than in the country, but still calm: a round bass, a marimba
-// line, a soft kick and ticks, a pad. Every seed is another piece.
+// Ambient too, but the city's: darker, in a minor mode. A wide pad of
+// slow brass, as in the films this city comes from; a bass tone that
+// swells and goes; glassy notes far apart, with long echoes; now and then
+// a low bell. No pulse. Four to five minutes. Every seed is another piece.
 
 work City {
-  let m    = meter(floor(~between(88, 100)), bars: 28)
-  let mode = choose { "dorian" | "minor" | "mixolydian" }
-  let prog = chords("functional", key: choose { "C3" | "D3" | "F3" | "A3" }, scale: mode, bars: m, tension: ~between(0.3, 0.6))
+  let m    = meter(floor(~between(42, 50)), bars: floor(~between(50, 56)))
+  let mode = choose { "minor" | "dorian" | "phrygian" }
+  let prog = chords(choose { "i7 VImaj7 iv7 i7" | "i7 iv7 VImaj7 v7" | "i7 VImaj7 III6 iv7" | "i7 III6 iv7 v7" },
+                    key: choose { "C3" | "D3" | "E3" | "A2" }, scale: mode, bars: m, repeat: 3)
 
-  let pad = synth {
-    let env = adsr(attack: 1.5, decay: 0.8, sustain: 0.75, release: 2.5)
-    chorus(lowpass(saw() + saw(note.freq * ~around(1.006, 0.002)), cutoff: 700 + 500 * sine(~between(0.05, 0.1)), resonance: 0.25)) * env * 0.45
+  // slow brass: saws that take their time to open, wide and a little unsteady
+  let brass = synth {
+    let env  = adsr(attack: 4.5, decay: 3, sustain: 0.7, release: 8)
+    let open = adsr(attack: 7, decay: 5, sustain: 0.45, release: 6)
+    let sway = 1 + 0.002 * sine(~between(0.15, 0.3))
+    chorus(lowpass(saw(note.freq * sway) + saw(note.freq * ~around(1.006, 0.002)) + saw(note.freq * ~around(0.996, 0.001)) * 0.6,
+                   cutoff: 260 + 1500 * open, resonance: 0.22), depth: 0.7, rate: 0.3) * env * 0.4
   }
-  let bass = synth {
-    let env  = adsr(attack: 0.006, decay: 0.25, sustain: 0.5, release: 0.15)
-    let snap = perc(release: ~between(0.15, 0.3))
-    drive(lowpass(saw() + sine(note.freq / 2), cutoff: 110 + 1300 * snap, resonance: 0.4) * env, amount: 0.2)
+  let deep = synth {
+    lowpass(saw() * 0.4 + sine(), cutoff: 150 + 140 * sine(0.05), resonance: 0.15) * adsr(attack: 7, decay: 4, sustain: 0.8, release: 10)
   }
-  let kick = synth {
-    sine(48 + 110 * perc(release: 0.05)) * perc(attack: 0.002, release: 0.28)
+  // a glass note with a long tail
+  let drop = synth {
+    let ring = perc(attack: 0.004, release: ~between(4, 7))
+    delay((sine() + sine(note.freq * 3.01) * 0.2 * perc(attack: 0.002, release: 0.9) + triangle(note.freq * 1.004) * 0.25) * ring,
+          time: ~between(0.55, 0.85), feedback: 0.55, mix: 0.4)
   }
 
-  let swing = ~between(0.52, 0.6)
-  let hats  = steps(16, density: 0.2 + 0.4 * lfo(3), bars: m, y: 0.5)
-  let line  = euclid(choose { 5 | 7 | 9 }, 16, rotate: choose { 0 | 2 | 3 }, bars: m)
+  pattern drops = repeat floor(~between(26, 36)) event(
+      t: ~between(0.04, 0.94), x: ~between(0.1, 0.9), y: ~between(0.45, 0.9),
+      size: 0.1, intensity: ~between(0.2, 0.55))
+  pattern lows = repeat floor(~between(7, 11)) event(
+      t: ~between(0.08, 0.9), x: ~between(0.3, 0.7), y: ~between(0.05, 0.3),
+      size: 0.14, intensity: ~between(0.3, 0.5))
 
   let music = [
-    drone(clouds(scale: 2) * 0.3 + 0.6, voices: 4, instrument: pad, harmony: prog, gain: 0.6),
-    notes(steps(choose { "X.....x.X..x...." | "X..x....X.....x." | "X.......X..x..x." }, bars: m, y: 0.97),
-          instrument: bass, harmony: prog, key: prog.key / 2, tempo: m.tempo, gain: 0.6),
-    arp(prog, line, mode: choose { "up" | "updown" | "converge" }, octaves: 2, gate: 0.6,
-        instrument: choose { "marimba" | "kalimba" }, swing: swing, gain: 0.55),
-    notes(steps("X.......x.......", bars: m, y: 0.5), instrument: kick, key: 110, tempo: m.tempo, gain: 0.55),
-    notes(hats, instrument: "tick", tempo: m.tempo, swing: swing, humanize: 0.3, gain: 0.15),
+    drone(clouds(scale: 1.4) * 0.3 + 0.55, voices: 4, instrument: brass, harmony: prog, gain: 0.8),
+    notes(steps("X...............|................", bars: m, y: 0.02), instrument: deep, harmony: prog, key: prog.key / 2, gain: 0.34),
+    notes(drops, instrument: drop, harmony: prog, key: prog.key * 2, gain: 0.5),
+    notes(lows, instrument: "bell", harmony: prog, key: prog.key / 2, gain: 0.2),
+    texture(clouds(scale: 2) * 0.5 + 0.2, kind: "wind", gain: 0.05),
   ]
-  render sound(music, duration: m.length, room: 0.4, echo: 0.2)
+  render sound(music, duration: m.length, room: 0.85, echo: 0.35)
 }
