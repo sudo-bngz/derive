@@ -30,6 +30,20 @@ const WINDOW_COLD := Color(0.55, 0.78, 1.0, Props.WINDOW_LIT)
 const SHOP_LIGHT := Color(0.86, 0.68, 0.44, Props.WINDOW_LIT)
 const BEACON := Color(1.0, 0.10, 0.08, Props.NEON)
 const MANHOLE := Color(0.13, 0.13, 0.14)
+
+## The characters of assets/signs/glyphs.png after the 64 Japanese ones.
+const GLYPH_ORDER := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&-!+*/.'"
+## What a shop can be called, and what a vertical sign can say.
+const SHOP_WORDS := [
+	"GROCERY", "DRUGS", "NOODLES", "BAR", "PAWN", "TATTOO", "VIDEO", "ARCADE", "BOOKS", "RAMEN",
+	"CAFE", "LAUNDRY", "OPTICS", "CLINIC", "TOOLS", "PIZZA", "RECORDS", "SYNTHS", "LIQUOR", "BAKERY",
+	"FLOWERS", "TAILOR", "PHARMACY", "HARDWARE", "24H MARKET", "SUSHI", "TEA", "KEYS", "REPAIRS", "VINYL",
+	"BIKES", "TOYS", "RADIO", "FISH", "FRUIT", "CLOCKS", "DINER", "PHOTO", "MAPS", "SOUP",
+]
+const BLADE_WORDS := [
+	"HOTEL", "BAR", "DRUGS", "PAWN", "RAMEN", "CAFE", "VIDEO", "OPEN", "24H", "SUSHI",
+	"CLINIC", "ARCADE", "TATTOO", "VINYL", "DINER", "CLUB", "SAUNA", "NOODLE", "MOTEL", "LOANS",
+]
 const PLATE := Color(0.10, 0.22, 0.55)
 const SIGN_BLUE := Color(0.10, 0.30, 0.70)
 const SIGN_RED := Color(0.78, 0.10, 0.10)
@@ -68,6 +82,7 @@ const SIDE_D := [Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0), Vector2(0, -1)]
 var gen: WorldGen
 var _props: Props
 var _parked: Array[Props.Buf] = []
+var _parked_fine: Array[Props.Buf] = []      # the same cars, for the chunks next to the player
 var _lorry: Props.Buf
 
 
@@ -77,6 +92,7 @@ func _init(p_gen: WorldGen, p_props: Props) -> void:
 	for i in CAR_COLORS.size():
 		var col: Color = CAR_COLORS[i]
 		_parked.append(make_car(col))
+		_parked_fine.append(make_fine_car(col, i, true))
 	_lorry = make_lorry(Color(0.20, 0.36, 0.60))
 
 
@@ -160,6 +176,103 @@ static func make_car(body: Color) -> Props.Buf:
 		face_quad(b, Vector3(lx, 0.68, CAR_LENGTH * 0.5 + 0.02), Vector2(0, 1), 0.36, 0.16, HEADLIGHT)
 		face_quad(b, Vector3(lx, 0.72, -CAR_LENGTH * 0.5 - 0.02), Vector2(0, -1), 0.36, 0.14, TAILLIGHT)
 	return b
+
+
+const CAR_MODELS := 3
+const CAR_SILL := 0.21           # how far the body is from the road
+const CAR_AXLES := [1.42, -1.36] # where the wheels are, from the middle
+const CAR_HALF_WIDTH := 0.97
+const CAR_HALF_LENGTH := 2.40
+
+static var _car_bodies: Array = []
+static var _car_bodies_low: Array = []
+static var _car_wheel: Props.Buf
+
+
+## A car with a shaped body, 4.8 m long, front toward +z, wheels on y = 0.
+##
+## The body and the wheel are made with alea (assets/cars/car.alea): the
+## body is a relief seen from above, so what is done here is what a relief
+## cannot hold. Its skirt is cut at the sill and arched over the wheels;
+## the wheels are laid on their side; lights, mirrors, hubs and the
+## underbody are added. `body` tints what alea left white. `low` uses the
+## body with fewer points and plain wheels: a third of the triangles, for
+## the many parked cars. Main thread only.
+static func make_fine_car(body: Color, model: int, low: bool = false) -> Props.Buf:
+	if _car_bodies.is_empty():
+		for n in CAR_MODELS:
+			_car_bodies.append(Props.load_model("res://assets/cars/body-%d.glb" % (n + 1), true))
+			_car_bodies_low.append(Props.load_model("res://assets/cars/body-%d-low.glb" % (n + 1), true))
+		_car_wheel = Props.load_model("res://assets/cars/wheel.glb")
+	var shape: Props.Buf = (_car_bodies_low if low else _car_bodies)[posmod(model, CAR_MODELS)]
+	var per_metre := 4.0 if low else 6.0
+	if shape.v.is_empty():
+		return make_car(body)
+	var b := Props.Buf.new()
+	var whiteness := {}
+	for k in range(0, shape.v.size(), 3):
+		var cell := _car_cell(shape, k, per_metre)
+		whiteness[cell] = whiteness.get(cell, 0.0) + shape.c[k].r + shape.c[k + 1].r + shape.c[k + 2].r
+	for k in range(0, shape.v.size(), 3):
+		# the tile is 5 m wide with a corner at the origin: centre it
+		var tri := [shape.v[k] + Vector3(-2.5, 0.0, 2.5), shape.v[k + 1] + Vector3(-2.5, 0.0, 2.5), shape.v[k + 2] + Vector3(-2.5, 0.0, 2.5)]
+		# leave out the road around the car
+		if tri[0].y < 0.03 and tri[1].y < 0.03 and tri[2].y < 0.03:
+			continue
+		# alea left the paint white and made the glass dark; one or the
+		# other for the whole face, so the windows have an edge
+		# (the two triangles of a square of the relief decide together)
+		var paint: bool = whiteness[_car_cell(shape, k, per_metre)] > 3.0
+		for i in 3:
+			var p: Vector3 = tri[i]
+			if p.y < 0.03:
+				# the foot of the skirt: straight under the body's side
+				p.x = clampf(p.x, -CAR_HALF_WIDTH, CAR_HALF_WIDTH)
+				p.z = clampf(p.z, -CAR_HALF_LENGTH, CAR_HALF_LENGTH)
+			var foot := CAR_SILL
+			if absf(p.x) > 0.70:
+				for axle: float in CAR_AXLES:
+					var d := absf(p.z - axle)
+					if d < 0.44:
+						foot = maxf(foot, 0.30 + sqrt(0.44 * 0.44 - d * d) * 0.82)
+			p.y = maxf(p.y, foot)
+			b.v.push_back(p)
+			b.n.push_back(shape.n[k + i])
+			b.c.push_back(body if paint else GLASS.darkened(0.25))
+	# what is under the car, so nothing shows through the arches
+	Props.box(b, Vector3(0.0, 0.13, 0.0), Vector3(1.66, 0.22, 4.2), Color(0.03, 0.03, 0.035), false)
+	for sx: float in [-1.0, 1.0]:
+		for axle: float in CAR_AXLES:
+			# the wheel stands on its tread, its axis across the car
+			var hub := Vector3(sx * 0.83, 0.34, axle)
+			if low:
+				Props.box(b, Vector3(hub.x, 0.0, axle), Vector3(0.24, 0.68, 0.62), TYRE, true)
+			for k in (0 if low else _car_wheel.v.size()):
+				var w := _car_wheel.v[k]
+				var wn := _car_wheel.n[k]
+				b.v.push_back(hub + Vector3((w.y - 0.12) * sx, w.x, w.z))
+				b.n.push_back(Vector3(wn.y * sx, wn.x, wn.z))
+				b.c.push_back(_car_wheel.c[k])
+			face_quad(b, hub + Vector3(sx * 0.125, 0.0, 0.0), Vector2(sx, 0.0), 0.36, 0.36, METAL.lightened(0.15))
+			face_quad(b, hub + Vector3(sx * 0.13, 0.0, 0.0), Vector2(sx, 0.0), 0.12, 0.12, TYRE)
+		# mirrors
+		Props.box(b, Vector3(sx * 1.02, 0.93, 0.62), Vector3(0.16, 0.11, 0.10), body.darkened(0.3), true)
+		# slim headlights and a daytime line under them
+		face_quad(b, Vector3(sx * 0.60, 0.60, 2.30), Vector2(0, 1), 0.46, 0.085, HEADLIGHT)
+		face_quad(b, Vector3(sx * 0.58, 0.47, 2.36), Vector2(0, 1), 0.34, 0.03, Props.glowing(Color(0.75, 0.9, 1.0), Props.NEON))
+		face_quad(b, Vector3(sx * 0.66, 0.76, -2.30), Vector2(0, -1), 0.40, 0.10, TAILLIGHT)
+	# one line of red across the back, plates, an air intake
+	face_quad(b, Vector3(0.0, 0.76, -2.305), Vector2(0, -1), 0.95, 0.035, Props.glowing(Color(1.0, 0.10, 0.08), Props.NEON))
+	face_quad(b, Vector3(0.0, 0.34, 2.41), Vector2(0, 1), 0.52, 0.12, Color(0.88, 0.88, 0.82))
+	face_quad(b, Vector3(0.0, 0.40, -2.41), Vector2(0, -1), 0.52, 0.12, Color(0.88, 0.88, 0.82))
+	return b
+
+
+## Which square of alea's relief a triangle belongs to (the relief has
+## `per_metre` squares to the metre).
+static func _car_cell(shape: Props.Buf, k: int, per_metre: float) -> Vector2i:
+	var mid := (shape.v[k] + shape.v[k + 1] + shape.v[k + 2]) / 3.0
+	return Vector2i(floori(mid.x * per_metre), floori(-mid.z * per_metre))
 
 
 ## A person, 1.78 m tall, facing +z, feet on y = 0.
@@ -317,13 +430,14 @@ func _lit_prism(b: Props.Buf, pts: PackedVector2Array, y0: float, y1: float, wal
 
 
 ## One character of a sign: a square of side `size` centred on `center`,
-## facing `n`. `glyph` is its place in the atlas (assets/signs), 0 to 63.
+## facing `n`. `which` is its place in the atlas (assets/signs): 0 to 63
+## are Japanese characters, then come capitals, digits and marks.
 static func glyph(b: Props.Buf, center: Vector3, n: Vector3, size: float, which: int, col: Color, seed: float) -> void:
 	var right := Vector3.UP.cross(n).normalized() * (size * 0.5)
 	var up := Vector3(0.0, size * 0.5, 0.0)
-	var u0 := (which % 8) / 8.0 + 0.003
-	var v0 := (which / 8) / 8.0 + 0.003
-	var u1 := u0 + 0.119
+	var u0 := (which % 16) / 16.0 + 0.002
+	var v0 := (which / 16) / 8.0 + 0.003
+	var u1 := u0 + 0.0585
 	var v1 := v0 + 0.119
 	var ink := Color(col.r, col.g, col.b, 0.0)
 	var extra := Vector2(seed, 0.0)
@@ -335,14 +449,48 @@ static func glyph(b: Props.Buf, center: Vector3, n: Vector3, size: float, which:
 	lit_tri(b, tl, br, bl, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1), n, ink, extra)
 
 
-## A sign of `count` characters facing `n`: a column going down from
-## `first`, or a row going to the reader's right.
-func _sign_text(b: Props.Buf, first: Vector3, n: Vector3, size: float, count: int, column: bool, col: Color, seed: float) -> void:
+## A screen `w` wide and `h` high centred on `center`, facing `n`, showing
+## advertisement `film` (0 or 1: see assets/ads), starting `phase` (0 to 1)
+## of the way through.
+static func lit_screen(b: Props.Buf, center: Vector3, n: Vector3, w: float, h: float, film: int, phase: float) -> void:
+	var right := Vector3.UP.cross(n).normalized() * (w * 0.5)
+	var up := Vector3(0.0, h * 0.5, 0.0)
+	var mark := Color(1.0, 1.0, 1.0, 0.3)
+	var extra := Vector2(phase, float(film))
+	var tl := center - right + up
+	var tr := center + right + up
+	var br := center + right - up
+	var bl := center - right - up
+	lit_tri(b, tl, tr, br, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), n, mark, extra)
+	lit_tri(b, tl, br, bl, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1), n, mark, extra)
+
+
+## A sign facing `n`: a column going down from `first`, or a row going to
+## the reader's right. With `word` it spells it; without, it strings
+## `count` Japanese characters together by chance.
+func _sign_text(b: Props.Buf, first: Vector3, n: Vector3, size: float, count: int, column: bool, col: Color, seed: float, word: String = "") -> void:
 	var step := Vector3(0.0, -size, 0.0) if column else Vector3.UP.cross(n).normalized() * size
 	var code := int(seed * 9973.0)
+	if word != "":
+		count = word.length()
 	for k in count:
 		var which := posmod(code * (k * 2 + 3) + k * 29 + code / 7, 64)
+		if word != "":
+			which = GLYPH_ORDER.find(word[k])
+			if which < 0:
+				continue          # a space
+			which += 64
 		glyph(b, first + step * k, n, size, which, col, seed)
+
+
+## A word for a sign, no longer than `fit` letters ("" if none is that short).
+static func sign_word(words: Array, seed: float, fit: int) -> String:
+	var start := int(seed * 7919.0)
+	for k in words.size():
+		var word: String = words[(start + k) % words.size()]
+		if word.length() <= fit:
+			return word
+	return ""
 
 
 ## A building's outline in its own frame.
@@ -395,7 +543,7 @@ func _block(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, shift: Vec
 			if length < 6.0:
 				continue
 			var part := Props.Buf.new()
-			_street_side(part, block, i, length)
+			_street_side(part, block, i, length, lod == 0)
 			put(b, part, frame((p + q) * 0.5, (q - p) / length, TownPlan.normal(p, q), town.h, shift))
 
 
@@ -470,8 +618,13 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 		if bld.sign != WorldGen.SIGN_NONE or bld.seed < 0.5:
 			# a neon name over the shop
 			face_quad(b, wall + Vector3(0.0, 3.42, 0.0), FRONT, w - 1.0, 0.66, bld.shop_color.darkened(0.7))
-			var letters := clampi(int((w - 2.0) / 0.62), 2, 2 + int(bld.seed * 37.0) % 4)
-			_sign_text(b, Vector3((letters - 1) * 0.31, 3.42, -0.09), Vector3(0, 0, -1), 0.6, letters, false, bld.neon, bld.seed)
+			var fit := int((w - 2.0) / 0.6)
+			var letters := clampi(fit, 2, 2 + int(bld.seed * 37.0) % 4)
+			# half the shops say what they sell, in English
+			var word := sign_word(SHOP_WORDS, bld.seed, fit) if fposmod(bld.seed * 13.0, 1.0) < 0.5 else ""
+			if word != "":
+				letters = word.length()
+			_sign_text(b, Vector3((letters - 1) * 0.3, 3.42, -0.09), Vector3(0, 0, -1), 0.6, letters, false, bld.neon, bld.seed, word)
 			face_quad(b, wall + Vector3(0.0, 3.07, -0.02), FRONT, w - 1.0, 0.07, Props.glowing(bld.neon, Props.NEON))
 		else:
 			face_quad(b, wall + Vector3(0.0, 3.3, 0.0), FRONT, w - 1.0, 0.35, bld.shop_color.darkened(0.25))
@@ -503,10 +656,13 @@ func _blade_sign(b: Props.Buf, bld: WorldGen.Building, h: float) -> void:
 	var size := 0.95
 	var top := minf(h - 0.8, 7.0 + bld.seed * 7.0)
 	var count := clampi(int((top - 4.2) / size), 2, 6)
+	var word := sign_word(BLADE_WORDS, bld.seed, count) if fposmod(bld.seed * 17.0, 1.0) < 0.45 else ""
+	if word != "":
+		count = word.length()
 	var x := (bld.width * 0.5 - 0.5) * (1.0 if bld.seed < 0.5 else -1.0)
 	var first := Vector3(x, top - size * 0.5, -0.8)
-	_sign_text(b, first + Vector3(0.07, 0.0, 0.0), Vector3(1, 0, 0), size, count, true, bld.neon, bld.seed)
-	_sign_text(b, first - Vector3(0.07, 0.0, 0.0), Vector3(-1, 0, 0), size, count, true, bld.neon, bld.seed)
+	_sign_text(b, first + Vector3(0.07, 0.0, 0.0), Vector3(1, 0, 0), size, count, true, bld.neon, bld.seed, word)
+	_sign_text(b, first - Vector3(0.07, 0.0, 0.0), Vector3(-1, 0, 0), size, count, true, bld.neon, bld.seed, word)
 	# its edge, and the arms that hold it to the wall
 	var mid := Vector3(x, top - count * size * 0.5, -0.8)
 	face_quad(b, mid + Vector3(0.0, 0.0, -size * 0.5), FRONT, 0.14, count * size, Props.glowing(bld.neon, Props.NEON))
@@ -604,6 +760,17 @@ func banners(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array) -> v
 			continue
 		var n := TownPlan.normal(p, q)
 		var roll := gen.rand_at(int(bld.seed * 8191.0), i, 91)
+		# a screen for advertisements: on the long sides of a giant tower,
+		# and on the front of some tall ones
+		var show := gen.rand_at(int(bld.seed * 8191.0), i, 93)
+		if (bld.mega and length > 30.0 and show < 0.6) or (not bld.mega and bld.floors >= 30 and length > 16.0 and show < 0.4):
+			var wide := minf(length * (0.76 if bld.mega else 0.62), 84.0 if bld.mega else 40.0)
+			var high := wide * 0.5625
+			var middle := clampf(lerpf(34.0, tier_h * 0.6, show * 1.6), high * 0.5 + 9.0, tier_h - high * 0.5 - 3.0)
+			if middle - high * 0.5 > 8.0:
+				lit_screen(b, _v3((p + q) * 0.5 + n * 0.35, middle), Vector3(n.x, 0.0, n.y), wide, high,
+						int(show * 97.0) % 2, fposmod(bld.seed * 5.0 + i * 0.31, 1.0))
+				continue
 		var size := clampf(length * 0.16, 2.2, 13.0 if bld.mega else 5.0)
 		var letters := 3 + int(roll * 4.99)
 		var top := minf(tier_h - 3.0, (26.0 if bld.mega else 14.0) + letters * size + roll * tier_h * 0.5)
@@ -874,7 +1041,7 @@ func _park(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, ground: flo
 ## frame: the kerb runs along x from -length / 2 to length / 2 at z = 0,
 ## the road is toward -z, the sidewalk toward +z, y = 0 is the road.
 ## Traffic on this side goes toward +x (the block on the driver's right).
-func _street_side(b: Props.Buf, block: WorldGen.Block, edge: int, length: float) -> void:
+func _street_side(b: Props.Buf, block: WorldGen.Block, edge: int, length: float, fine: bool) -> void:
 	var half_len := length * 0.5
 	var curb := WorldGen.CURB
 	var road: float = block.edge_width[edge]
@@ -921,8 +1088,9 @@ func _street_side(b: Props.Buf, block: WorldGen.Block, edge: int, length: float)
 	while s + PARKING_SLOT <= half_len - 8.0:
 		var roll := gen.rand_at(seed_x, seed_z, 60 + k)
 		if roll < 0.5:
-			var tmpl: Props.Buf = _parked[int(roll * 2.0 * _parked.size()) % _parked.size()]
-			append(b, tmpl, PI * 0.5, Vector3(s + PARKING_SLOT * 0.5, 0.0, -1.0))
+			var pick := int(roll * 2.0 * _parked.size()) % _parked.size()
+			var tmpl: Props.Buf = _parked_fine[pick] if fine else _parked[pick]
+			append(b, tmpl, PI * 0.5, Vector3(s + PARKING_SLOT * 0.5, 0.0, -1.08))
 		s += PARKING_SLOT
 		k += 1
 

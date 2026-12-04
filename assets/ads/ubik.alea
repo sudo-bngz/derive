@@ -1,0 +1,35 @@
+// An advertisement for the giant screens of Dérive, made with alea
+// (github.com/sudo-bngz/alea): UBIK, the spray that keeps things from
+// falling apart, after the product of Philip K. Dick's novel. The words
+// are ours. Eight seconds that loop; every seed is another cut of it.
+
+work Ubik {
+  let hot  = [[0, "#07030f"], [0.45, "#5a0f6a"], [0.75, "#ff2d8f"], [1, "#ffe7b0"]]
+  let cold = [[0, "#02060f"], [0.5, "#0b4a8a"], [0.8, "#22d3ee"], [1, "#f2ffff"]]
+  let gold = [[0, "#0a0703"], [0.5, "#7a3a05"], [0.8, "#ffb020"], [1, "#fff6d0"]]
+
+  // the can: a body, a shoulder, a cap, and the cloud it sprays
+  let can   = merge(rect(0.20, 0.60, 0.13, 0.50, 0, 0.004), circle(0.20, 0.35, 0.13, 0.004), rect(0.20, 0.26, 0.05, 0.09, 0, 0.004))
+  let band  = rect(0.20, 0.60, 0.13, 0.12, 0, 0.004)
+  let spray = glow(0.34 + 0.30 * t, 0.24, 0.25 + 0.5 * t) * clouds(scale: 5) * smoothstep(0.24, 0.5, x) * 1.6
+  let name  = text("UBIK", 0.64, 0.50, 0.34, 0, "bold")
+  let one   = paint(clouds(scale: 3) * 0.22 + can * 0.55 - band * 0.25 + spray + name * (0.6 + 0.4 * lfo(6, "square")), hot, range: [0, 1])
+
+  // the promise
+  let lines = stripes(count: 18, angle: 90, softness: 0.1) * 0.12
+  let sweep = glow(-0.2 + 1.4 * t, 0.5, 0.5) * 0.35
+  let two   = paint(lines + sweep + text("IN EVERY HOME", 0.5, 0.36, 0.24, 0, "bold") + text("NOTHING FALLS APART", 0.5, 0.68, 0.15, 0, "bold") * step(0.3, t), cold, range: [0, 1])
+
+  // the halo
+  let halo  = ripples(0.5, 0.5, count: 9, softness: 0.4) * (1 - smoothstep(0.1, 0.75, distance(x, y, 0.5, 0.5))) * 0.5
+  let turn  = rotate(stripes(count: 3, softness: 0.6), angle: 360 * t) * 0.12
+  let three = paint(halo * (0.6 + 0.4 * lfo(2)) + turn + text("UBIK", 0.5, 0.44, 0.40, 0, "bold") + text("ASK FOR IT EVERYWHERE", 0.5, 0.82, 0.13, 0, "bold"), gold, range: [0, 1])
+
+  let film = timeline([
+    scene(one, 2.6), glitch(0.5, ~between(0.5, 0.8)),
+    scene(two, 2.6), wipe(0.4, choose { 0 | 90 | 180 }),
+    scene(three, 2.8), glitch(0.5, ~between(0.4, 0.7)),
+  ], loop: 1)
+
+  render video(film, fps: 8, width: 256, height: 144, audio: "off")
+}

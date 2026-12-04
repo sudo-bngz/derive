@@ -16,6 +16,7 @@ const TownBuilder := preload("res://scripts/town.gd")
 const PropsShader := preload("res://shaders/props.gdshader")
 const LightsShader := preload("res://shaders/lights.gdshader")
 const Glyphs := preload("res://assets/signs/glyphs.png")
+const ADS := [preload("res://assets/ads/ubik.png"), preload("res://assets/ads/orbital.png")]
 
 const LOD_QUADS := [32, 16, 8, 4]       # ground quads per chunk side, per LOD
 const LOD_LIMIT := [1.5, 3.5, 6.5]      # distance (in chunks) where each LOD ends
@@ -78,6 +79,8 @@ static func make_lights_material() -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = LightsShader
 	mat.set_shader_parameter("glyphs", Glyphs)
+	for i in ADS.size():
+		mat.set_shader_parameter("ad_%d" % i, ADS[i])
 	return mat
 
 

@@ -9,8 +9,10 @@ and steam rising from the streets. There is no goal other than walking and
 looking.
 
 Built with Godot 4.7 and OpenXR, written in GDScript with a few shaders. No
-plugins; the world is computed from a seed. The only texture is the sheet of
-characters for the neon signs.
+plugins; the world is computed from a seed. The only textures are the sheet
+of characters for the neon signs and the films shown on the towers' screens;
+those films, the cars, the stones, the sounds and the music are made with
+[alea](https://github.com/sudo-bngz/alea).
 
 ![The tower district at night](docs/night-towers.jpg)
 
@@ -86,6 +88,8 @@ scripts/
   player.gd            VR rig, locomotion, desktop fallback, collisions
 shaders/               Sky, haze, glowing surfaces, tower faces and signs, steam
 assets/signs/          The characters of the neon signs (glyphs.png, build.py)
+assets/cars/           The cars, as GLB, made with alea (car.alea, build.sh)
+assets/ads/            Advertisements for the towers' screens, made with alea
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
 assets/audio/          Sounds and music, made with alea (*.alea, build.sh)
 docs/                  Documentation (ignored by Godot via .gdignore)

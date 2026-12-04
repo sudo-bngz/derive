@@ -32,6 +32,9 @@ const WALK_SPEED := 1.25
 const LANE := 3.5                  # lane centre, measured from the kerb
 const ACTIVE_DISTANCE := 320.0     # nothing moves when the town is farther
 
+const MAX_FINE_CARS := 10
+const FINE_CAR_RANGE := 70.0       # beyond, a car is drawn as boxes
+
 const MAX_FLYERS := 360
 const FLY_LEVELS := [36.0, 72.0, 126.0, 205.0]   # metres above the avenue
 const FLY_SPACING := 90.0          # between two cars of a lane
@@ -58,9 +61,12 @@ const WALKER_LOOKS := [
 
 var gen: WorldGen
 var terrain: Terrain
-var _cars: MultiMesh
+var _cars: MultiMesh             # the cars near the player, in full detail
+var _cars_far: MultiMesh         # the others: the same cars as plain boxes
+var _here := Vector2.ZERO
 var _walkers: Array[MultiMesh] = []
 var _car_i := 0
+var _fine_i := 0
 var _walker_i: Array = [0, 0, 0, 0]
 var _flyers: MultiMesh
 var _steam: MultiMesh
@@ -73,7 +79,8 @@ func setup(p_gen: WorldGen, p_terrain: Terrain) -> void:
 	var mat := Terrain.make_props_material()
 
 	# a white car body: the instance colour paints it
-	_cars = _make_multimesh(Town.make_car(Color(1.0, 1.0, 1.0)), mat, MAX_CARS, true)
+	_cars = _make_multimesh(Town.make_fine_car(Color(1.0, 1.0, 1.0), 0), mat, MAX_FINE_CARS, true)
+	_cars_far = _make_multimesh(Town.make_car(Color(1.0, 1.0, 1.0)), mat, MAX_CARS, true)
 	for i in WALKER_LOOKS.size():
 		var look: Array = WALKER_LOOKS[i]
 		var person := Town.make_person(look[0], look[1], look[2], look[3])
@@ -151,6 +158,7 @@ func _make_multimesh(buf: Props.Buf, mat: Material, count: int, tinted: bool) ->
 
 ## Call every frame with the player's absolute world position.
 func update(player: Vector2, night: float) -> void:
+	_fine_i = 0
 	var town := gen.town_at(player.x, player.y)
 	if town == null or gen.town_distance(player.x, player.y, town) > ACTIVE_DISTANCE:
 		_show(0, [0, 0, 0, 0])
@@ -170,6 +178,7 @@ func update(player: Vector2, night: float) -> void:
 	_walker_i = [0, 0, 0, 0]
 	# only the blocks around the player are alive
 	var here := player - town.pos
+	_here = here
 	for block in gen.blocks_near(town, here, CAR_RANGE):
 		_animate_block(block, now, here.distance_to(block.center) < WALKER_RANGE + block.radius)
 	_show(_car_i, _walker_i)
@@ -282,12 +291,16 @@ func _animate_block(block: WorldGen.Block, now: float, with_walkers: bool) -> vo
 			var at := TownPlan.around(block.poly, LANE, s)
 			var pos: Vector2 = at[0]
 			var dir: Vector2 = at[1]
-			_cars.set_instance_transform(_car_i, Transform3D(
-					Basis(Vector3.UP, atan2(dir.x, dir.y)),
-					Vector3(pos.x, 0.0, pos.y)))
+			var where := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), Vector3(pos.x, 0.0, pos.y))
 			var tint: Color = CAR_TINTS[posmod(block.index * 7 + k * 5, CAR_TINTS.size())]
-			_cars.set_instance_color(_car_i, tint)
-			_car_i += 1
+			if _fine_i < MAX_FINE_CARS and pos.distance_to(_here) < FINE_CAR_RANGE:
+				_cars.set_instance_transform(_fine_i, where)
+				_cars.set_instance_color(_fine_i, tint)
+				_fine_i += 1
+			else:
+				_cars_far.set_instance_transform(_car_i, where)
+				_cars_far.set_instance_color(_car_i, tint)
+				_car_i += 1
 	if not with_walkers or block.walk.size() < 3:
 		return
 
@@ -316,7 +329,8 @@ func _animate_block(block: WorldGen.Block, now: float, with_walkers: bool) -> vo
 
 
 func _show(cars: int, walkers: Array) -> void:
-	_cars.visible_instance_count = cars
+	_cars.visible_instance_count = _fine_i
+	_cars_far.visible_instance_count = cars
 	for i in _walkers.size():
 		var count: int = walkers[i]
 		_walkers[i].visible_instance_count = count

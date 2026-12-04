@@ -17,7 +17,7 @@ by ear. Expect to retune them: that is what the `.alea` files are for.
 | Indoors (ventilation) | Inside a building |
 | Footsteps | Every 1.5 m walked (2.6 m running): on grass, on a hard floor (streets, roads) or indoors. Four takes of each, with small changes of pitch |
 | Whoosh | Going through a door or changing floor |
-| Music | A piece, then 25 to 70 seconds of silence, then another: a city piece in town, a country piece elsewhere. Quieter indoors |
+| Music | A piece of about four and a half minutes, then 15 to 45 seconds of silence, then another: a city piece in town, a country piece elsewhere. Quieter indoors |
 
 Nothing is positional: ambiences and music are plain stereo.
 
@@ -29,12 +29,12 @@ the music alone (0 turns it off).
 | File | Renders |
 |------|---------|
 | `sounds.alea` | Three footsteps and the whoosh (synths: noise through filters, a sine thud, percussive envelopes), then the four ambiences (alea's `texture` layers for wind and waves, drones of filtered noise for traffic and ventilation, a chirping synth on a random pattern for birds) |
-| `music-country.alea` | A slow piece at 66 to 80 bpm over 24 bars: an analog pad following a drawn chord progression, a plucked line, a few bells |
-| `music-city.alea` | 88 to 100 bpm over 28 bars: a round bass, a marimba or kalimba arpeggio, a soft kick and ticks, a pad |
+| `music-country.alea` | Ambient music with no pulse, in the manner of Brian Eno's quiet records, in a major, lydian, mixolydian or dorian mode: a soft pad through four long chords played three times, single notes on three lines of different densities (a soft piano-like synth with a five to eight second decay, and a few glass notes), a faint choir, a low tone that takes nine seconds to arrive |
+| `music-city.alea` | The same idea, darker, in a minor, dorian or phrygian mode: a wide pad of slow brass (three saws behind a filter that takes seven seconds to open), a swelling bass tone, glass notes far apart with long echoes, a few low bells, a little wind |
 
 Every seed is another edition: the same work drawn again. The game ships
-four editions of each footstep, one of each ambience, three country pieces and
-two city pieces.
+four editions of each footstep, one of each ambience, two country pieces and
+two city pieces (about 11 MB of music).
 
 ## Making them again
 

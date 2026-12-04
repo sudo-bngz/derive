@@ -189,7 +189,7 @@ serves streets at any angle.
 | Road signs | Pedestrian-crossing squares before crossings, some no-entry discs |
 | Zebra crossings | One across each side's street, at the downstream corner |
 | Centre lines | Dashed, on streets; avenues have a planted strip instead |
-| Parked cars | Along every kerb, half of the slots taken, 7 colours |
+| Parked cars | Along every kerb, half of the slots taken, 7 colours, 3 models |
 | Benches and bins | Against the facades, on some sides |
 | Street name plates | Blue plate on the first building of each row |
 | Monuments | An arch, a column or a fountain on each place |
@@ -219,6 +219,28 @@ each one loops around a block, and its position is a function of the clock.
   never cross. A block has 0 to 2 cars, at about 25 km/h.
 - **Walkers** go around their block on the sidewalk, some clockwise and some
   the other way, at slightly different speeds. A block has 1 to 4.
+
+### The cars
+
+![The three car models, and one of the earlier boxes behind](cars.jpg)
+
+![Parked cars in a side street](cars-street.jpg)
+
+The cars are made with alea (`assets/cars/car.alea`, `build.sh`). The body
+is a relief seen from above: a field giving the height of the car at each
+point, low at the nose, a cabin with sloping glass, shoulders over the
+wheels; heights give the colours, white paint up to the beltline and dark
+glass above. Each seed is another model (hood, beltline and rear window
+vary); the game ships three. The wheel is a small grooved cylinder.
+
+A relief has no underside, so `make_fine_car()` in `town.gd` finishes the
+job: it cuts the skirt at the sill and arches it over the wheels, lays the
+wheels on their side, and adds headlights, a line of red across the back,
+mirrors, hubs and plates. A car is about 1 200 triangles, against 60 for the
+boxes used before, so it is used sparingly: up to 10 moving cars within
+70 m get the full model; parked cars in the chunk you are in and the ones
+around it get the same body with fewer points and plain wheels (about 400
+triangles); farther cars are still boxes.
 
 They are drawn with `MultiMesh`: one draw call for all cars (each tinted with
 its own colour) and one per kind of walker, five in total. Only the blocks

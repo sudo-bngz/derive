@@ -27,6 +27,12 @@ class Buf:
 	var lit_uv2 := PackedVector2Array()
 
 
+## A model made with alea (a GLB), as a template. `smooth` keeps its rounded
+## shading instead of flat faces. Main thread only.
+static func load_model(path: String, smooth: bool = false) -> Buf:
+	return _load_model(path, smooth)
+
+
 ## What the alpha of a vertex colour means to shaders/props.gdshader.
 const GLOW_NIGHT := 0.75        # glows at night in its own colour
 const WINDOW_LIT := 0.5         # dark glass by day, lit at night
@@ -184,7 +190,7 @@ func add_tree(b: Buf, spot: WorldGen.TreeSpot, at: Vector3, far: bool) -> void:
 ## with flat normals and vertex colours, like everything else here. Call on
 ## the main thread only. A missing or broken file gives an empty template,
 ## so the world simply has no such stone.
-static func _load_model(path: String) -> Buf:
+static func _load_model(path: String, smooth: bool = false) -> Buf:
 	var b := Buf.new()
 	var scene := load(path) as PackedScene
 	if scene == null:
@@ -200,6 +206,7 @@ static func _load_model(path: String) -> Buf:
 			var arrays := node.mesh.surface_get_arrays(surface)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var cols = arrays[Mesh.ARRAY_COLOR]
+			var normals = arrays[Mesh.ARRAY_NORMAL]
 			var idx = arrays[Mesh.ARRAY_INDEX]
 			var count: int = idx.size() if idx != null else verts.size()
 			for k in range(0, count - 2, 3):
@@ -216,8 +223,9 @@ static func _load_model(path: String) -> Buf:
 				nn = nn.normalized()
 				for p: Vector3 in [p0, p1, p2]:
 					b.v.push_back(p)
-					b.n.push_back(nn)
 				for i: int in [i0, i1, i2]:
+					# `smooth` keeps the model's own normals: a rounded look
+					b.n.push_back((xf.basis * normals[i]).normalized() if smooth and normals != null else nn)
 					# glTF colours are linear; our materials expect sRGB
 					var col: Color = cols[i] if cols != null else Color(0.55, 0.53, 0.5)
 					b.c.push_back(col.linear_to_srgb() if cols != null else col)
