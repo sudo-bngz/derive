@@ -17,6 +17,7 @@ render_mode specular_disabled, fog_disabled;
 
 #include "res://shaders/fog.gdshaderinc"
 #include "res://shaders/detail.gdshaderinc"
+#include "res://shaders/rooms.gdshaderinc"
 
 uniform sampler2D glyphs : filter_linear_mipmap, repeat_disable;
 uniform sampler2D ad_0 : filter_linear, repeat_disable;
@@ -56,23 +57,22 @@ void fragment() {
 		float pane = step(edge.x, f.x) * step(f.x, edge.y) * step(edge.z, f.y) * step(f.y, edge.w);
 		// far away the windows are smaller than a pixel: show their average
 		float sharp = clamp(1.6 - 2.2 * max(fwidth(cell.x), fwidth(cell.y)), 0.0, 1.0);
-		float share = 0.10 + 0.30 * dr_night;
+		// some towers are busier than others, at night most of all
+		float busy = fract(UV2.x * 7.31);
+		float share = (0.10 + 0.30 * dr_night) * (0.6 + 0.8 * busy);
 		// whole numbers only: a hash of anything else flickers from pixel to pixel
 		vec2 key = id + vec2(floor(UV2.x * 997.0 + 0.5), floor(UV2.x * 613.0 + 0.5));
-		float roll = hash(key);
-		float lit = mix(share, step(roll, share), sharp);
+		float lit = mix(share, room_on(key, share), sharp);
 		pane = mix(mix(0.43, 0.80, glassy), pane, sharp);
-		float tone = hash(key.yx + 7.0);
-		vec3 lamp = mix(vec3(1.0, 0.72, 0.38), vec3(0.55, 0.80, 1.0), step(0.72, tone));
+		vec2 inside = (f - edge.xz) / (edge.yw - edge.xz);
+		vec3 lamp = room_light(hash(key.yx + 7.0), hash(key + 1.9), key) * mix(1.0, room_inside(inside, key), sharp);
 		// glass takes the colour of the sky it faces, in slanting bands
 		vec3 sky = mix(vec3(0.04, 0.07, 0.11), dr_fog_color.rgb * 1.12 + vec3(0.0, 0.02, 0.06), 0.38 + 0.6 * mirror) + base * 0.10;
 		albedo = mix(wall, mix(wall * 0.34 + vec3(0.03, 0.04, 0.055), sky, glassy), pane);
 		// too far to tell windows apart, their lights run together and carry
 		float far = mix(1.5, 1.0, sharp);
-		lamp = mix(vec3(0.88, 0.74, 0.55), lamp * (0.55 + 0.45 * fract(tone * 7.0)), sharp);
-		// some towers are busier than others
-		float busy = 0.55 + 0.75 * fract(UV2.x * 7.31);
-		glow = lamp * (pane * lit * far * busy * (0.22 + 0.58 * dr_night));
+		lamp = mix(vec3(0.82, 0.70, 0.58), lamp, sharp);
+		glow = lamp * (pane * lit * far * (0.22 + 0.58 * dr_night));
 	} else if (COLOR.a > 0.15) {
 		float row = floor(UV.y);
 		vec2 place = vec2(UV.x, UV.y - row);

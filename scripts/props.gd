@@ -11,7 +11,7 @@ const TRUNK := Color(0.36, 0.26, 0.17)
 const PINE_TINTS := [Color(0.13, 0.33, 0.20), Color(0.16, 0.38, 0.22), Color(0.11, 0.29, 0.21)]
 const LEAF_TINTS := [Color(0.27, 0.50, 0.18), Color(0.34, 0.55, 0.20), Color(0.42, 0.52, 0.17)]
 const DOOR := Color(0.25, 0.17, 0.12)
-const WINDOW := Color(1.0, 0.72, 0.38, 0.5)    # lit at night: see GLOW_* below
+const WINDOW := Color(1.0, 0.72, 0.38, 0.6)    # lit at night: see GLOW_* below
 
 
 class Buf:
@@ -47,7 +47,13 @@ const PLAIN := 0.96             # an ordinary surface without texture
 const FOLIAGE := 0.92           # leaves
 ## What the alpha of a vertex colour means to shaders/props.gdshader.
 const GLOW_NIGHT := 0.75        # glows at night in its own colour
-const WINDOW_LIT := 0.5         # dark glass by day, lit at night
+const WINDOW_LIT := 0.6         # dark glass by day, lit at night (a shop)
+
+
+## The window of a room numbered `roll` (0 to 1): the shader switches its
+## light on and off on its own clock (shaders/rooms.gdshaderinc).
+static func room_window(roll: float) -> Color:
+	return Color(0.0, 0.0, 0.0, 0.27 + 0.31 * clampf(roll, 0.0, 1.0))
 const NEON := 0.0               # always glowing
 
 

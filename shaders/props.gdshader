@@ -6,13 +6,16 @@
 //   0.96  an ordinary surface without texture (cars, people)
 //   0.92  foliage
 //   0.75  glows at night, in its own colour (lamps, headlights)
-//   0.50  a window: dark glass by day, lit in its colour at night
+//   0.27 to 0.58  the window of a room: its alpha numbers it, and the
+//         room's light comes and goes (rooms.gdshaderinc)
+//   0.60  a shop window: dark glass by day, lit in its colour at night
 //   0.00  neon: always glowing
 shader_type spatial;
 render_mode specular_disabled, fog_disabled;
 
 #include "res://shaders/fog.gdshaderinc"
 #include "res://shaders/detail.gdshaderinc"
+#include "res://shaders/rooms.gdshaderinc"
 
 // 1 for things that can be very tall (see fog.gdshaderinc), 0 for the ground
 uniform float tall = 1.0;
@@ -67,7 +70,16 @@ void fragment() {
 		glow = base;
 	} else if (a < 0.62) {
 		albedo = glass;
-		glow = base * (0.72 * dr_night);
+		if (a > 0.59) {
+			glow = base * (0.72 * dr_night);
+		} else {
+			// a room: its number is in the alpha, its place tells it from
+			// the rooms with the same number elsewhere
+			float number = floor((a - 0.26) / 0.32 * 80.0 + 0.5);
+			vec2 key = vec2(number, floor(world_at.y / 3.0) + floor(world_at.x / 97.0) * 7.0 + floor(world_at.z / 97.0) * 13.0);
+			float share = 0.20 + 0.45 * dr_night;
+			glow = room_light(room_hash(key.yx + 7.0), room_hash(key + 1.9), key) * (room_on(key, share) * (0.12 + 0.62 * dr_night));
+		}
 	} else if (a < 0.9) {
 		glow = base * dr_night;
 	}
