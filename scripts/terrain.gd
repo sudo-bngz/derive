@@ -19,7 +19,7 @@ const TEXTURES := {
 	"ground": preload("res://assets/textures/ground.png"), "rock": preload("res://assets/textures/rock.png"),
 	"asphalt": preload("res://assets/textures/asphalt.png"), "paving": preload("res://assets/textures/paving.png"),
 	"concrete": preload("res://assets/textures/concrete.png"), "brick": preload("res://assets/textures/brick.png"),
-	"foliage": preload("res://assets/textures/foliage.png"),
+	"foliage": preload("res://assets/textures/foliage.png"), "glass": preload("res://assets/textures/glass.png"),
 }
 const Glyphs := preload("res://assets/signs/glyphs.png")
 const ADS := [preload("res://assets/ads/ubik.png"), preload("res://assets/ads/orbital.png")]

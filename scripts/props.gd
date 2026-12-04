@@ -74,6 +74,7 @@ func _init() -> void:
 		_leaf_far.append(_make_leaf(LEAF_TINTS[tint], true))
 	for tree: Buf in _pine + _pine_far + _leaf + _leaf_far:
 		mark(tree, FOLIAGE, true)
+		mark(tree, PLAIN)           # the trunk: bark, not masonry
 	for kind in STONE_FILES.size():
 		var variants: Array[Buf] = []
 		for n in STONE_VARIANTS:

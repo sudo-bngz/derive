@@ -14,15 +14,16 @@ uniform sampler2D tex_paving : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_concrete : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_brick : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_foliage : filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_glass : filter_linear_mipmap, repeat_enable;
 // how much the pictures show: 0 not at all, 1 fully
 uniform float detail = 0.85;
 
-// A wall: brick where the paint is warm and light, concrete elsewhere.
+// A wall: brick where the paint is brick red, concrete elsewhere.
 // `at` is in metres along the wall and up; dx, dy are its change from one
 // pixel to the next (taken before any branch, as the GPU needs).
 float wall_detail(vec2 at, vec2 dx, vec2 dy, vec3 paint) {
 	float lum = dot(paint, vec3(0.299, 0.587, 0.114));
-	if (lum > 0.28 && paint.r > paint.b * 1.12) {
+	if (lum > 0.2 && paint.r > paint.b * 1.45) {
 		return textureGrad(tex_brick, at / 2.0, dx / 2.0, dy / 2.0).r;
 	}
 	return textureGrad(tex_concrete, at / 4.0, dx / 4.0, dy / 4.0).r;

@@ -184,6 +184,7 @@ serves streets at any angle.
 | Element | Rule |
 |---------|------|
 | Street lamps | Every 15 m on the kerb, arm over the road |
+| Poles and wires | As in a Japanese street: concrete poles on the kerb of three streets in four (not on avenues), two crossarms, a transformer on some; three wires and a thick cable from pole to pole, and a line down to the fronts. In a real city, along one side of the smaller streets |
 | Street trees | Between lamps, around 60 % of blocks; a row down the middle of every avenue |
 | Traffic lights | One per block corner, facing the lane that arrives there |
 | Road signs | Pedestrian-crossing squares before crossings, some no-entry discs |
