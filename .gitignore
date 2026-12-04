@@ -3,3 +3,4 @@ android/
 *.apk
 *.aab
 .DS_Store
+tools/osm/cache/

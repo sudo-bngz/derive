@@ -13,6 +13,7 @@ const CHUNK_SIZE := 64.0
 const WATER_LEVEL := 0.0
 
 const TownPlan := preload("res://scripts/town_plan.gd")
+const RealCity := preload("res://scripts/real_city.gd")
 
 const VILLAGE_CELL := 640.0     # one village candidate per cell (10 x 10 chunks)
 const VILLAGE_CHANCE := 0.6
@@ -205,6 +206,7 @@ class Town:
 	var grid := {}            # Vector2i cell -> indices of the blocks there
 	var roads: Array[Road] = []
 	var roads_ready: bool = false
+	var real: RealCity = null # set for a city read from a map: see real_city.gd
 
 
 class Road:
@@ -269,6 +271,7 @@ var _n_moist: FastNoiseLite
 var _villages := {}
 var _towns := {}
 var _cities := {}
+var _real_town: Town = null
 var _roads := {}
 var _road_cells := {}
 var _village_mutex := Mutex.new()
@@ -530,7 +533,53 @@ func _small_town(cell: Vector2i) -> Town:
 	return t
 
 
+## Puts a real city (assets/cities/<name>.city, made from OpenStreetMap
+## by tools/osm) at the centre of the world. Call before anything else
+## asks about the world. False if there is no such file.
+func set_real_city(name: String) -> bool:
+	var city: RealCity = RealCity.open("res://assets/cities/%s.city" % name, seed_value)
+	if city == null:
+		return false
+	var t := Town.new()
+	t.real = city
+	t.city = true
+	t.key = Vector3i(2, 0, 0)
+	t.seed_x = 5001
+	t.seed_z = 6001
+	t.pos = Vector2.ZERO
+	t.blend = CITY_BLEND
+	t.outline = city.hull
+	var total := 0.0
+	for i in city.hull.size():
+		var a := city.hull[i]
+		var b := city.hull[(i + 1) % city.hull.size()]
+		var n := TownPlan.normal(a, b)
+		t.outline_n.push_back(n)
+		t.outline_c.push_back(n.dot(a))
+		t.radius = maxf(t.radius, a.length())
+		if a.distance_to(b) > 120.0:
+			t.gates.append([(a + b) * 0.5, n])
+		total += lowland_height(a.x, a.y)
+	if t.gates.is_empty():
+		t.gates.append([city.hull[0], city.hull[0].normalized()])
+	t.h = maxf(total / maxi(city.hull.size(), 1), 4.0)
+	_real_town = t
+	return true
+
+
+## The real city, as a town, or null.
+func real_town() -> Town:
+	return _real_town
+
+
 func _city(cell: Vector2i) -> Town:
+	if _real_town != null:
+		# the real city takes every cell it reaches into, with the room a
+		# city needs around it; no invented city grows there
+		var lo := Vector2(cell) * CITY_CELL
+		var nearest := _real_town.pos.clamp(lo, lo + Vector2(CITY_CELL, CITY_CELL))
+		if nearest.distance_to(_real_town.pos) < _real_town.radius + CITY_CLEARING + TOWN_FLAT + VILLAGE_CELL:
+			return _real_town
 	_village_mutex.lock()
 	if _cities.has(cell):
 		var cached: Town = _cities[cell]
@@ -799,6 +848,24 @@ func entrance_near(x: float, z: float) -> Entrance:
 	var town := town_at(x, z)
 	if town != null:
 		var local := p - town.pos
+		if town.real != null:
+			for b in town.real.buildings_near(local, 40.0):
+				var door: Array = town.real.door_of(b)
+				if door.is_empty():
+					continue
+				var at: Vector2 = door[0]
+				var facing: Vector2 = door[1]
+				if local.distance_to(at + facing * 0.45) < 0.75:
+					var e := Entrance.new()
+					e.point = town.pos + at
+					e.out = facing
+					e.levels = b.floors
+					e.tower = b.tower
+					e.shop = door[2]
+					e.seed_x = roundi(b.center.x * 2.0)
+					e.seed_z = roundi(b.center.y * 2.0)
+					return e
+			return null
 		var block := block_at_local(town, local)
 		if block == null:
 			return null
@@ -862,7 +929,7 @@ func settlements_near(p: Vector2, radius: float) -> Array[Town]:
 	for dz in range(-rc, rc + 1):
 		for dx in range(-rc, rc + 1):
 			var t := _city(cc + Vector2i(dx, dz))
-			if t != null and t.pos.distance_to(p) <= radius:
+			if t != null and t.pos.distance_to(p) - (t.radius if t.real != null else 0.0) <= radius and not out.has(t):
 				out.append(t)
 	return out
 
@@ -1192,6 +1259,10 @@ func stone_at(ix: int, iz: int) -> StoneSpot:
 ## A pleasant place to start: at the edge of the town nearest to the world
 ## origin, or failing that just outside the nearest village, looking at it. Returns [position: Vector2, look_at: Vector2].
 func find_spawn() -> Array:
+	if _real_town != null:
+		# on a main street near the centre, looking north
+		var at := _real_town.pos + _real_town.real.spawn
+		return [at, at + Vector2(0.0, -30.0)]
 	# a city within reach: start on an avenue among the towers, facing north
 	var best_city: Town = null
 	var best_city_d := INF

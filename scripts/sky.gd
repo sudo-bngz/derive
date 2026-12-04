@@ -157,7 +157,7 @@ func _apply() -> void:
 	_material.set_shader_parameter("drift", Vector2(wind, wind * 0.35))
 
 	# the haze: thicker and closer in a city
-	var begin := _reach * lerpf(0.35, 0.10, urban)
+	var begin := _reach * lerpf(0.35, 0.20, urban)
 	var cloud := cloud_dark.lerp(cloud_lit, 0.45)
 	RenderingServer.global_shader_parameter_set("dr_fog_color", haze)
 	RenderingServer.global_shader_parameter_set("dr_cloud_color", cloud)

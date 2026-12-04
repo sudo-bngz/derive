@@ -21,6 +21,8 @@ const Terrain := preload("res://scripts/terrain.gd")
 const Props := preload("res://scripts/props.gd")
 const Town := preload("res://scripts/town.gd")
 const TownPlan := preload("res://scripts/town_plan.gd")
+const RealCity := preload("res://scripts/real_city.gd")
+const RealTown := preload("res://scripts/real_town.gd")
 const SteamShader := preload("res://shaders/steam.gdshader")
 
 const MAX_CARS := 64
@@ -179,6 +181,9 @@ func update(player: Vector2, night: float) -> void:
 	# only the blocks around the player are alive
 	var here := player - town.pos
 	_here = here
+	if town.real != null:
+		_real_life(town.real, here, now, night)
+		return
 	for block in gen.blocks_near(town, here, CAR_RANGE):
 		_animate_block(block, now, here.distance_to(block.center) < WALKER_RANGE + block.radius)
 	_show(_car_i, _walker_i)
@@ -188,6 +193,116 @@ func update(player: Vector2, night: float) -> void:
 	else:
 		_flyers.visible_instance_count = 0
 		_steam.visible_instance_count = 0
+
+
+## A city read from a map: traffic runs along its streets. A street is cut
+## in pieces, each of which knows where it starts on the street and how
+## long the street is, so a car's place on the whole street is a function
+## of the clock and each piece draws the cars that are on it just then.
+func _real_life(city: RealCity, here: Vector2, now: float, night: float) -> void:
+	var flyers := 0
+	var puffs := 0
+	var grey := Color(0.74, 0.74, 0.76).lerp(Color(0.30, 0.29, 0.36), night)
+	var cx := floori(here.x / RealCity.CELL)
+	var cz := floori(here.y / RealCity.CELL)
+	for dz in range(-6, 7):
+		for dx in range(-6, 7):
+			var ring := maxi(absi(dx), absi(dz))
+			var cell := city.cell(cx + dx, cz + dz)
+			for i in cell.seg_a.size():
+				var a := cell.seg_a[i]
+				var d := cell.seg_b[i] - a
+				var length := d.length()
+				if length < 0.5:
+					continue
+				d /= length
+				var side := Vector2(-d.y, d.x)
+				var kind := cell.seg_kind[i]
+				var start := cell.seg_start[i]
+				var total := cell.seg_total[i]
+				var street := cell.seg_street[i]
+				var half := cell.seg_width[i] * 0.5
+				if ring <= 3 and kind <= RealCity.LIVING and total > 30.0:
+					# cars: one every 70 m or so, both ways on streets wide enough
+					var count := maxi(1, int(total / 70.0))
+					var lap := total
+					for way in (2 if half >= 3.5 and kind != RealCity.MOTORWAY else 1):
+						for k in count:
+							var s := fposmod(k * lap / count + now * CAR_SPEED * (1.0 if kind > RealCity.SECONDARY else 1.5) + street * 0.37, lap)
+							if way == 1:
+								s = lap - s
+							if s < start or s >= start + length:
+								continue
+							var pos := a + d * (s - start) + side * ((half * 0.45) * (-1.0 if way == 0 else 1.0))
+							var dir := d if way == 0 else -d
+							var where := Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), Vector3(pos.x, 0.09, pos.y))
+							var tint: Color = CAR_TINTS[posmod(street + k * 5 + way * 3, CAR_TINTS.size())]
+							if _fine_i < MAX_FINE_CARS and pos.distance_to(here) < FINE_CAR_RANGE:
+								_cars.set_instance_transform(_fine_i, where)
+								_cars.set_instance_color(_fine_i, tint)
+								_fine_i += 1
+							elif _car_i < MAX_CARS:
+								_cars_far.set_instance_transform(_car_i, where)
+								_cars_far.set_instance_color(_car_i, tint)
+								_car_i += 1
+				if ring <= 1 and kind >= RealCity.PRIMARY and total > 20.0:
+					# walkers on both sides, one every 40 m or so
+					var count := maxi(1, int(total / 40.0))
+					for way in 2:
+						for k in count:
+							var style := posmod(street + k * 3 + way, _walkers.size())
+							if _walker_i[style] >= MAX_WALKERS:
+								continue
+							var s := fposmod(k * total / count + now * WALK_SPEED * (0.8 + 0.1 * (k % 4)) + street * 0.91 + way * 13.0, total)
+							if way == 1:
+								s = total - s
+							if s < start or s >= start + length:
+								continue
+							var pos := a + d * (s - start) + side * ((half + 1.1) * (-1.0 if way == 0 else 1.0))
+							var dir := d if way == 0 else -d
+							var bob := absf(sin(now * 6.0 + k * 1.7 + street)) * 0.04
+							var mm: MultiMesh = _walkers[style]
+							mm.set_instance_transform(_walker_i[style], Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.y)), Vector3(pos.x, bob, pos.y)))
+							_walker_i[style] += 1
+				if kind <= RealCity.SECONDARY and total > 150.0:
+					# flying cars above the main streets, at three heights
+					var count := maxi(1, int(total / 110.0))
+					for level in 3:
+						var y: float = FLY_LEVELS[level] + (street % 5) * 5.0
+						for way in 2:
+							for k in count:
+								if flyers >= MAX_FLYERS:
+									break
+								var s := fposmod(k * total / count + now * FLY_SPEED * (0.8 + 0.18 * level) + street * 0.53 + level * 31.0, total)
+								if way == 1:
+									s = total - s
+								if s < start or s >= start + length:
+									continue
+								var pos := a + d * (s - start) + side * (FLY_SIDE * (-1.0 if way == 0 else 1.0))
+								var dir := d if way == 0 else -d
+								var grow := clampf(minf(s, total - s) / 45.0, 0.02, 1.0)
+								_flyers.set_instance_transform(flyers, Transform3D(
+										Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3(grow, grow, grow)),
+										Vector3(pos.x, y + sin(now * 0.9 + street + k) * 0.5, pos.y)))
+								_flyers.set_instance_color(flyers, CAR_TINTS[posmod(street + k * 5 + level, CAR_TINTS.size())])
+								flyers += 1
+				if ring <= 1 and kind >= RealCity.PRIMARY and kind <= RealCity.LIVING:
+					var hole := RealTown.manhole(a, cell.seg_b[i], street)
+					if hole.z > 0.5:
+						var phase := fposmod(hole.x * 0.37 + hole.y * 0.61, 1.0)
+						for j in PUFFS:
+							if puffs >= MAX_PUFFS:
+								break
+							var age := fposmod(now * 0.21 + float(j) / PUFFS + phase, 1.0)
+							var size := 0.6 + age * 2.6
+							_steam.set_instance_transform(puffs, Transform3D(Basis.IDENTITY.scaled(Vector3(size, size, size)),
+									Vector3(hole.x + sin(now * 0.6 + j * 2.1 + phase * 20.0) * age * 0.5 + age * 0.9, 0.3 + age * 5.5,
+											hole.y + cos(now * 0.5 + j * 1.3) * age * 0.5)))
+							_steam.set_instance_color(puffs, Color(grey.r, grey.g, grey.b, sin(age * PI) * 0.34))
+							puffs += 1
+	_show(_car_i, _walker_i)
+	_flyers.visible_instance_count = flyers
+	_steam.visible_instance_count = puffs
 
 
 ## Flying cars: lanes above each avenue, at several heights, both ways.

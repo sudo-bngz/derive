@@ -24,6 +24,9 @@ const COL_CORE := Color(0.40, 0.42, 0.48)
 const COL_PARK := Color(0.36, 0.62, 0.30)
 const COL_STREET := Color(0.50, 0.49, 0.48)
 const COL_INDUSTRY := Color(0.56, 0.46, 0.38)
+## open ground, park, water, rails, street, building, tower (real_city.gd)
+const REAL_COLORS := [Color(0.50, 0.49, 0.48), Color(0.36, 0.62, 0.30), Color(0.20, 0.42, 0.58), Color(0.42, 0.38, 0.36),
+		Color(0.30, 0.30, 0.32), Color(0.66, 0.64, 0.62), Color(0.40, 0.42, 0.48)]
 const COL_VILLAGE := Color(0.62, 0.22, 0.14)
 
 var gen: WorldGen
@@ -192,10 +195,15 @@ func _draw(center: Vector2) -> void:
 	for town in places:
 		var reach_px := int(town.radius / step) + 2
 		var centre := (town.pos - origin) / step
-		for j in range(maxi(int(centre.y) - reach_px, 0), mini(int(centre.y) + reach_px, PIXELS - 1) + 1):
-			for i in range(maxi(int(centre.x) - reach_px, 0), mini(int(centre.x) + reach_px, PIXELS - 1) + 1):
+		for j in range(clampi(int(centre.y) - reach_px, 0, PIXELS), clampi(int(centre.y) + reach_px + 1, 0, PIXELS)):
+			for i in range(clampi(int(centre.x) - reach_px, 0, PIXELS), clampi(int(centre.x) + reach_px + 1, 0, PIXELS)):
 				var p := origin + Vector2(i + 0.5, j + 0.5) * step
 				if gen.town_distance(p.x, p.y, town) > 0.0:
+					continue
+				if town.real != null:
+					# a city read from a map: what is at the middle of the pixel
+					var what: int = town.real.ground_at(p - town.pos)
+					image.set_pixel(i, j, REAL_COLORS[what])
 					continue
 				var block := gen.block_at(p.x, p.y, town)
 				var col := COL_STREET

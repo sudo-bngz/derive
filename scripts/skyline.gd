@@ -76,6 +76,20 @@ func _build(city: WorldGen.Town) -> void:
 	var builder := terrain.town_builder()
 	var buf := Props.Buf.new()
 	var ground := city.h + WorldGen.CURB
+	if city.real != null:
+		# a city read from a map: its towers are plain shapes pulled up
+		for bld in city.real.towers():
+			var count: int = bld.ring.size()
+			var middle: Vector2 = bld.center
+			var top: float = city.h + bld.height
+			var thin := PackedVector2Array()
+			for p: Vector2 in bld.ring:
+				thin.push_back(p + (middle - p).normalized() * THINNER)
+			for i in count:
+				Town.lit_wall(buf, thin[i], thin[(i + 1) % count], city.h + FROM, top, bld.wall, bld.seed)
+			for t in range(0, bld.tris.size(), 3):
+				Town.lit_tri(buf, Town._v3(thin[bld.tris[t]], top), Town._v3(thin[bld.tris[t + 1]], top), Town._v3(thin[bld.tris[t + 2]], top),
+						Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector3.UP, bld.wall.darkened(0.3), Vector2.ZERO)
 	for block in city.blocks:
 		if block.core < 0.2 or block.park or block.industrial:
 			continue

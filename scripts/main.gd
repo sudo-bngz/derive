@@ -9,6 +9,7 @@ const TownLife := preload("res://scripts/town_life.gd")
 const Interiors := preload("res://scripts/interiors.gd")
 const WorldMap := preload("res://scripts/map.gd")
 const Audio := preload("res://scripts/audio.gd")
+const FALLBACK_CITIES: Array[String] = ["monaco"]
 const SkyDome := preload("res://scripts/sky.gd")
 const Skyline := preload("res://scripts/skyline.gd")
 
@@ -18,6 +19,10 @@ const RECENTER_DISTANCE := 2048.0
 @export var world_seed := 20261130
 ## View distance in 64 m chunks. 10 = 640 m. Try 8 if the Quest drops frames.
 @export_range(5, 16) var view_radius := 10
+## A real city at the centre of the world: the name of a file in
+## assets/cities (made from OpenStreetMap by tools/osm). If that file is
+## missing, the first of FALLBACK_CITIES that exists; "" for none.
+@export var real_city := "paris"
 ## Real-time sun shadows are too expensive on a Quest 2; fine on a computer.
 @export var sun_shadows := false
 ## Hour at which the game starts, 0 to 24. -1: the hour it is where you are.
@@ -46,6 +51,11 @@ var _sun: DirectionalLight3D
 func _ready() -> void:
 	var xr_active := _start_xr()
 	gen = WorldGen.new(world_seed)
+	if real_city != "":
+		for city: String in [real_city] + FALLBACK_CITIES:
+			if gen.set_real_city(city):
+				print("Dérive: the city of %s, %d buildings (map data © OpenStreetMap contributors)" % [city, gen.real_town().real.building_count])
+				break
 	_build_sky_and_sun()
 
 	terrain = Terrain.new()

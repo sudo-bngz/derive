@@ -50,6 +50,8 @@ of the manual. The steps below are that page applied to this project.
    - under **XR Features**, enable the **Meta** entry (or the Khronos plugin)
    - set a package **Unique Name**, for example `com.yourname.derive`
    - keep **Runnable** enabled
+   - in the **Resources** tab, add `*.city` to "Filters to export
+     non-resource files", so the real city is part of the build
 
 The export preset is deliberately not committed: it is created by the editor
 and contains paths that are specific to your machine.
