@@ -9,6 +9,10 @@ seed; nothing is stored.
 
 This runs in Godot 4.7.2 in desktop mode. It has not been tried on a headset.
 
+The towers, signs, lights and colours of a city are described in
+[atmosphere.md](atmosphere.md). Most pictures on this page were taken before
+that darker look, in daylight: they show the layout, not the present colours.
+
 ## Where towns appear
 
 Towns use the same 640 m cell grid as villages (`world_gen.gd`,
@@ -111,13 +115,13 @@ the size and the buildings.
 | Blocks | about 10 | 160 to 200 |
 | Places | one, with a fountain | one or two, with an arch and a column |
 | Cell | one per 640 m cell | one candidate per 4480 m cell, 40 % chance |
-| Buildings | 2 to 4 floors | 4 to about 60 floors |
+| Buildings | 2 to 4 floors | 4 to about 270 floors |
 
 - **Towers** stand around the second place (a business district), with
   some height around the great place too; elsewhere buildings have 4 to 7
-  floors, most under a zinc roof. Towers (10 floors and more) step back once
-  or twice as they rise, have ribbons of glass on every side, a glazed lobby,
-  and sometimes a spire.
+  floors, most under a zinc roof. Towers (10 floors and more) step back as
+  they rise and have a glazed lobby; the largest blocks of the district
+  carry one giant tower each (see [atmosphere.md](atmosphere.md)).
 - **A large park** takes one whole piece of the plan near the great place,
   and a few blocks elsewhere are squares with trees and a fountain.
 - **Mountains make room**: a city is too large to wait for a naturally flat
@@ -135,8 +139,8 @@ The buildings of a block are made the first time something needs them
 (within 190 m) and walkers (within 90 m).
 
 Measured in the city with the default view distance, in desktop mode: about
-140 000 triangles and 270 draw calls per frame on an avenue, 200 000 and 400
-from high above the great place. That is untested on
+156 000 triangles and 355 draw calls per frame on an avenue (see
+[atmosphere.md](atmosphere.md) for more). That is untested on
 the Quest 2; if it is too much, lower `view_radius` first.
 
 ## Country roads

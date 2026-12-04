@@ -218,7 +218,7 @@ func _leave() -> void:
 
 
 func _use_portal(action: String) -> void:
-	var jump := Interior.TOWER_LIFT if _entrance.tower else 1
+	var jump := Interior.lift_jump(_entrance)
 	match action:
 		"exit":
 			_leave()

@@ -73,7 +73,7 @@ func setup(p_gen: WorldGen, p_terrain: Terrain, p_xr_active: bool) -> void:
 		camera.position = Vector3(0.0, EYE_HEIGHT, 0.0)
 		camera.fov = 80.0
 	camera.near = 0.08
-	camera.far = 1500.0
+	camera.far = 9000.0    # the sky dome and far skylines
 	camera.current = true
 	add_child(camera)
 

@@ -15,8 +15,8 @@ const WorldGen := preload("res://scripts/world_gen.gd")
 const Props := preload("res://scripts/props.gd")
 const TownPlan := preload("res://scripts/town_plan.gd")
 
-const ASPHALT := Color(0.24, 0.25, 0.27)
-const PAVEMENT := Color(0.62, 0.61, 0.58)
+const ASPHALT := Color(0.15, 0.16, 0.18)
+const PAVEMENT := Color(0.40, 0.40, 0.40)
 const MARKING := Color(0.90, 0.90, 0.86)
 const LAWN := Color(0.33, 0.55, 0.24)
 const ZINC := Color(0.40, 0.45, 0.50)
@@ -24,22 +24,27 @@ const ROOF_FLAT := Color(0.34, 0.33, 0.33)
 const GLASS := Color(0.17, 0.22, 0.29)
 const DOOR := Color(0.22, 0.16, 0.12)
 const METAL := Color(0.16, 0.20, 0.19)
-const LAMP_GLOW := Color(1.0, 0.95, 0.75)
+const LAMP_GLOW := Color(1.0, 0.86, 0.55, Props.GLOW_NIGHT)
+const WINDOW_WARM := Color(1.0, 0.74, 0.40, Props.WINDOW_LIT)
+const WINDOW_COLD := Color(0.55, 0.78, 1.0, Props.WINDOW_LIT)
+const SHOP_LIGHT := Color(0.86, 0.68, 0.44, Props.WINDOW_LIT)
+const BEACON := Color(1.0, 0.10, 0.08, Props.NEON)
+const MANHOLE := Color(0.13, 0.13, 0.14)
 const PLATE := Color(0.10, 0.22, 0.55)
 const SIGN_BLUE := Color(0.10, 0.30, 0.70)
 const SIGN_RED := Color(0.78, 0.10, 0.10)
 const SIGN_WHITE := Color(0.95, 0.95, 0.95)
-const LIGHT_RED := Color(0.85, 0.12, 0.10)
-const LIGHT_AMBER := Color(0.95, 0.65, 0.10)
-const LIGHT_GREEN := Color(0.15, 0.75, 0.30)
+const LIGHT_RED := Color(0.85, 0.12, 0.10, Props.NEON)
+const LIGHT_AMBER := Color(0.95, 0.65, 0.10, Props.GLOW_NIGHT)
+const LIGHT_GREEN := Color(0.15, 0.75, 0.30, Props.GLOW_NIGHT)
 const WATER := Color(0.25, 0.50, 0.62)
 const STONE := Color(0.66, 0.64, 0.60)
 const WOOD := Color(0.36, 0.25, 0.15)
 const BIN_GREEN := Color(0.15, 0.35, 0.22)
 const TYRE := Color(0.08, 0.08, 0.09)
-const HEADLIGHT := Color(1.0, 0.97, 0.80)
-const TAILLIGHT := Color(0.70, 0.08, 0.08)
-const YARD := Color(0.46, 0.46, 0.45)
+const HEADLIGHT := Color(1.0, 0.97, 0.80, Props.GLOW_NIGHT)
+const TAILLIGHT := Color(0.85, 0.08, 0.08, Props.GLOW_NIGHT)
+const YARD := Color(0.34, 0.34, 0.34)
 const STEEL_DOOR := Color(0.30, 0.33, 0.36)
 const CONTAINER_COLORS := [
 	Color(0.70, 0.22, 0.16), Color(0.16, 0.34, 0.60), Color(0.20, 0.48, 0.36),
@@ -214,11 +219,12 @@ func add_chunk(b: Props.Buf, town: WorldGen.Town, origin: Vector2, size: float, 
 			_block(b, town, block, shift, lod)
 
 	if lod <= 2:
-		for street: Array in town.streets:
+		for index in town.streets.size():
+			var street: Array = town.streets[index]
 			var from: Vector2 = street[0]
 			var to: Vector2 = street[1]
 			if _in((from + to) * 0.5, lo, hi):
-				_street_marks(b, town, from, to, street[2], shift, lod)
+				_street_marks(b, town, index, from, to, street[2], shift, lod)
 
 	for place: Array in town.places:
 		var centre: Vector2 = place[0]
@@ -239,19 +245,109 @@ static func _v3(p: Vector2, y: float) -> Vector3:
 
 
 ## The frame of something with a front: x along the front, -z out of it.
-func _frame(origin: Vector2, along: Vector2, out: Vector2, y: float, shift: Vector2) -> Transform3D:
+func frame(origin: Vector2, along: Vector2, out: Vector2, y: float, shift: Vector2) -> Transform3D:
 	return Transform3D(
 			Basis(Vector3(along.x, 0.0, along.y), Vector3.UP, Vector3(-out.x, 0.0, -out.y)),
 			Vector3(origin.x + shift.x, y, origin.y + shift.y))
 
 
 ## Moves what was built in a frame into the chunk.
-func _put(b: Props.Buf, part: Props.Buf, frame: Transform3D) -> void:
-	if part.v.is_empty():
-		return
-	b.v.append_array(frame * part.v)
-	b.n.append_array(Transform3D(frame.basis, Vector3.ZERO) * part.n)
-	b.c.append_array(part.c)
+func put(b: Props.Buf, part: Props.Buf, frame: Transform3D) -> void:
+	if not part.v.is_empty():
+		b.v.append_array(frame * part.v)
+		b.n.append_array(Transform3D(frame.basis, Vector3.ZERO) * part.n)
+		b.c.append_array(part.c)
+	if not part.lit_v.is_empty():
+		b.lit_v.append_array(frame * part.lit_v)
+		b.lit_n.append_array(Transform3D(frame.basis, Vector3.ZERO) * part.lit_n)
+		b.lit_c.append_array(part.lit_c)
+		b.lit_uv.append_array(part.lit_uv)
+		b.lit_uv2.append_array(part.lit_uv2)
+
+
+# ------------------------------------------------- faces of light and signs
+# These go to the chunk's third surface (shaders/lights.gdshader).
+
+## One triangle of that surface, its front toward `hint`.
+static func lit_tri(b: Props.Buf, p0: Vector3, p1: Vector3, p2: Vector3, t0: Vector2, t1: Vector2, t2: Vector2,
+		hint: Vector3, col: Color, extra: Vector2) -> void:
+	var nn := (p2 - p0).cross(p1 - p0)
+	if nn.dot(hint) < 0.0:
+		var tp := p1
+		p1 = p2
+		p2 = tp
+		var tt := t1
+		t1 = t2
+		t2 = tt
+		nn = -nn
+	nn = nn.normalized()
+	b.lit_v.push_back(p0)
+	b.lit_v.push_back(p1)
+	b.lit_v.push_back(p2)
+	b.lit_uv.push_back(t0)
+	b.lit_uv.push_back(t1)
+	b.lit_uv.push_back(t2)
+	for i in 3:
+		b.lit_n.push_back(nn)
+		b.lit_c.push_back(col)
+		b.lit_uv2.push_back(extra)
+
+
+## A wall from p to q, between two heights, whose windows the shader draws.
+## `seed` (0 to 1) gives each building its own pattern of lit windows.
+static func lit_wall(b: Props.Buf, p: Vector2, q: Vector2, y0: float, y1: float, col: Color, seed: float) -> void:
+	var n := TownPlan.normal(p, q)
+	var hint := Vector3(n.x, 0.0, n.y)
+	var w := p.distance_to(q)
+	var extra := Vector2(seed, 0.0)
+	var wall := Color(col.r, col.g, col.b, 1.0)
+	var a := _v3(p, y0)
+	var c := _v3(q, y1)
+	lit_tri(b, a, _v3(q, y0), c, Vector2(0.0, y0), Vector2(w, y0), Vector2(w, y1), hint, wall, extra)
+	lit_tri(b, a, c, _v3(p, y1), Vector2(0.0, y0), Vector2(w, y1), Vector2(0.0, y1), hint, wall, extra)
+
+
+## Walls of light around a polygon, and an ordinary lid on top.
+func _lit_prism(b: Props.Buf, pts: PackedVector2Array, y0: float, y1: float, wall: Color, top: Color, seed: float) -> void:
+	var count := pts.size()
+	for i in count:
+		lit_wall(b, pts[i], pts[(i + 1) % count], y0, y1, wall, seed)
+	for i in range(1, count - 1):
+		Props.tri(b, _v3(pts[0], y1), _v3(pts[i], y1), _v3(pts[i + 1], y1), Vector3.UP, top)
+
+
+## One character of a sign: a square of side `size` centred on `center`,
+## facing `n`. `glyph` is its place in the atlas (assets/signs), 0 to 63.
+static func glyph(b: Props.Buf, center: Vector3, n: Vector3, size: float, which: int, col: Color, seed: float) -> void:
+	var right := Vector3.UP.cross(n).normalized() * (size * 0.5)
+	var up := Vector3(0.0, size * 0.5, 0.0)
+	var u0 := (which % 8) / 8.0 + 0.003
+	var v0 := (which / 8) / 8.0 + 0.003
+	var u1 := u0 + 0.119
+	var v1 := v0 + 0.119
+	var ink := Color(col.r, col.g, col.b, 0.0)
+	var extra := Vector2(seed, 0.0)
+	var tl := center - right + up
+	var tr := center + right + up
+	var br := center + right - up
+	var bl := center - right - up
+	lit_tri(b, tl, tr, br, Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), n, ink, extra)
+	lit_tri(b, tl, br, bl, Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1), n, ink, extra)
+
+
+## A sign of `count` characters facing `n`: a column going down from
+## `first`, or a row going to the reader's right.
+func _sign_text(b: Props.Buf, first: Vector3, n: Vector3, size: float, count: int, column: bool, col: Color, seed: float) -> void:
+	var step := Vector3(0.0, -size, 0.0) if column else Vector3.UP.cross(n).normalized() * size
+	var code := int(seed * 9973.0)
+	for k in count:
+		var which := posmod(code * (k * 2 + 3) + k * 29 + code / 7, 64)
+		glyph(b, first + step * k, n, size, which, col, seed)
+
+
+## A building's outline in its own frame.
+func local_shape(bld: WorldGen.Building) -> PackedVector2Array:
+	return _local(bld.footprint, bld.origin, bld.along, bld.out)
 
 
 ## A polygon seen from a frame: x along the front, y (z) going back.
@@ -282,13 +378,13 @@ func _block(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, shift: Vec
 	_prism(slab, block.poly, town.h, ground, PAVEMENT, YARD if block.industrial else PAVEMENT)
 	if block.park:
 		_park(slab, town, block, ground, lod)
-	_put(b, slab, here)
+	put(b, slab, here)
 
 	if not block.park:
 		for bld in gen.buildings_of(town, block):
 			var part := Props.Buf.new()
 			_building(part, bld, lod)
-			_put(b, part, _frame(bld.origin, bld.along, bld.out, ground, shift))
+			put(b, part, frame(bld.origin, bld.along, bld.out, ground, shift))
 
 	if lod <= 1:
 		var count := block.poly.size()
@@ -300,7 +396,7 @@ func _block(b: Props.Buf, town: WorldGen.Town, block: WorldGen.Block, shift: Vec
 				continue
 			var part := Props.Buf.new()
 			_street_side(part, block, i, length)
-			_put(b, part, _frame((p + q) * 0.5, (q - p) / length, TownPlan.normal(p, q), town.h, shift))
+			put(b, part, frame((p + q) * 0.5, (q - p) / length, TownPlan.normal(p, q), town.h, shift))
 
 
 # -------------------------------------------------------------- buildings
@@ -334,18 +430,26 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 
 	var w := bld.width
 	var h := bld.height
-	_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color)
+	if lod > 1:
+		# far away the shader draws the windows, some of them lit
+		_lit_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color, bld.seed)
+	else:
+		_prism(b, pts, -0.6, h, bld.wall_color, bld.wall_color)
 	var roof := TownPlan.inset(pts, 0.5 if bld.mansard else 0.35)
 	if roof.size() >= 3:
 		if bld.mansard:
 			_prism(b, roof, h, h + 1.8, ZINC, ZINC.darkened(0.1))
 		else:
 			_prism(b, roof, h, h + 0.3, ROOF_FLAT, ROOF_FLAT)
+	if bld.sign == WorldGen.SIGN_ROOF and lod <= 2:
+		_roof_sign(b, bld, h + (1.8 if bld.mansard else 0.3))
 	if lod > 1:
 		return
 
 	# the street front
 	var wall := Vector3(0.0, 0.0, -0.06)
+	var sx := int(bld.origin.x * 3.0)
+	var sz := int(bld.origin.y * 3.0)
 	var door_x := -w * 0.5 + minf(1.4, w * 0.5)
 	if bld.shop:
 		door_x = w * 0.5 - 1.3
@@ -355,70 +459,161 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 		var wy := 3.6 + (f - 1) * 3.0 + 1.7
 		for k in bays:
 			var x := -w * 0.5 + (k + 0.5) * bay_w
-			face_quad(b, wall + Vector3(x, wy, 0.0), FRONT, 1.1, 1.6, GLASS)
+			face_quad(b, wall + Vector3(x, wy, 0.0), FRONT, 1.1, 1.6, _pane(sx + k, sz + f))
 	if bld.shop:
-		face_quad(b, wall + Vector3(-0.6, 1.5, 0.0), FRONT, maxf(w - 3.4, 1.0), 2.2, GLASS)
+		face_quad(b, wall + Vector3(-0.6, 1.5, 0.0), FRONT, maxf(w - 3.4, 1.0), 2.2, SHOP_LIGHT)
 		face_quad(b, wall + Vector3(door_x, 1.1, -0.03), FRONT, 1.0, 2.2, DOOR)
 		# awning and sign band
 		var half_span := w * 0.5 - 0.5
 		Props.quad(b, Vector3(-half_span, 3.1, -0.06), Vector3(half_span, 3.1, -0.06),
 				Vector3(half_span, 2.65, -1.16), Vector3(-half_span, 2.65, -1.16), Vector3(0, 1, -1), bld.shop_color)
-		face_quad(b, wall + Vector3(0.0, 3.3, 0.0), FRONT, w - 1.0, 0.35, bld.shop_color.darkened(0.25))
+		if bld.sign != WorldGen.SIGN_NONE or bld.seed < 0.5:
+			# a neon name over the shop
+			face_quad(b, wall + Vector3(0.0, 3.42, 0.0), FRONT, w - 1.0, 0.66, bld.shop_color.darkened(0.7))
+			var letters := clampi(int((w - 2.0) / 0.62), 2, 2 + int(bld.seed * 37.0) % 4)
+			_sign_text(b, Vector3((letters - 1) * 0.31, 3.42, -0.09), Vector3(0, 0, -1), 0.6, letters, false, bld.neon, bld.seed)
+			face_quad(b, wall + Vector3(0.0, 3.07, -0.02), FRONT, w - 1.0, 0.07, Props.glowing(bld.neon, Props.NEON))
+		else:
+			face_quad(b, wall + Vector3(0.0, 3.3, 0.0), FRONT, w - 1.0, 0.35, bld.shop_color.darkened(0.25))
 	else:
 		face_quad(b, wall + Vector3(door_x, 1.05, -0.02), FRONT, 1.0, 2.1, DOOR)
 		for k in bays:
 			var x := -w * 0.5 + (k + 0.5) * bay_w
 			if absf(x - door_x) > 1.3:
-				face_quad(b, wall + Vector3(x, 1.9, 0.0), FRONT, 1.1, 1.5, GLASS)
+				face_quad(b, wall + Vector3(x, 1.9, 0.0), FRONT, 1.1, 1.5, _pane(sx + k, sz))
 	if bld.plate and w > 6.0:
 		face_quad(b, wall + Vector3(w * 0.5 - 0.9, 3.1, -0.04), FRONT, 0.75, 0.45, PLATE)
+	if bld.sign == WorldGen.SIGN_BLADE and h > 8.0:
+		_blade_sign(b, bld, h)
 
 
-## A high-rise: one to three tiers stepping back, ribbons of glass running
-## up every side, a glazed lobby on the street and sometimes a spire.
+## A window of a street front: most are dark, some are lit at night.
+func _pane(x: int, z: int) -> Color:
+	var roll := gen.rand_at(x, z, 77)
+	if roll < 0.26:
+		return WINDOW_WARM
+	if roll < 0.33:
+		return WINDOW_COLD
+	return GLASS
+
+
+## A vertical neon sign standing out from the front, read from both ways
+## along the street.
+func _blade_sign(b: Props.Buf, bld: WorldGen.Building, h: float) -> void:
+	var size := 0.95
+	var top := minf(h - 0.8, 7.0 + bld.seed * 7.0)
+	var count := clampi(int((top - 4.2) / size), 2, 6)
+	var x := (bld.width * 0.5 - 0.5) * (1.0 if bld.seed < 0.5 else -1.0)
+	var first := Vector3(x, top - size * 0.5, -0.8)
+	_sign_text(b, first + Vector3(0.07, 0.0, 0.0), Vector3(1, 0, 0), size, count, true, bld.neon, bld.seed)
+	_sign_text(b, first - Vector3(0.07, 0.0, 0.0), Vector3(-1, 0, 0), size, count, true, bld.neon, bld.seed)
+	# its edge, and the arms that hold it to the wall
+	var mid := Vector3(x, top - count * size * 0.5, -0.8)
+	face_quad(b, mid + Vector3(0.0, 0.0, -size * 0.5), FRONT, 0.14, count * size, Props.glowing(bld.neon, Props.NEON))
+	Props.box(b, Vector3(x, top - 0.25, -0.2), Vector3(0.08, 0.08, 0.5), METAL, true)
+	Props.box(b, Vector3(x, top - count * size + 0.2, -0.2), Vector3(0.08, 0.08, 0.5), METAL, true)
+
+
+## A billboard on the roof, facing the street: two rows of characters.
+func _roof_sign(b: Props.Buf, bld: WorldGen.Building, y: float) -> void:
+	var size := clampf(bld.width * 0.2, 1.3, 2.6)
+	var count := clampi(int((bld.width - 1.5) / size), 2, 5)
+	var z := 0.9
+	for row in 2:
+		var first := Vector3((count - 1) * size * 0.5, y + 1.0 + size * (1.5 - row), z)
+		_sign_text(b, first, Vector3(0, 0, -1), size, count, false, bld.neon if row == 0 else Color(0.95, 0.95, 1.0), bld.seed * 0.5 + row * 0.21)
+	var span := count * size
+	Props.box(b, Vector3(-span * 0.5 + 0.3, y, z + 0.15), Vector3(0.12, 1.0, 0.12), METAL, false)
+	Props.box(b, Vector3(span * 0.5 - 0.3, y, z + 0.15), Vector3(0.12, 1.0, 0.12), METAL, false)
+	face_quad(b, Vector3(0.0, y + 1.0 + size, z + 0.06), Vector2(0, 1), span, size * 2.0, METAL)
+
+
+## How high each tier of a tower ends, as a share of its height.
+static func tier_top(tiers: int, k: int) -> float:
+	if tiers <= 1 or k >= tiers - 1:
+		return 1.0
+	return lerpf(0.46, 1.0, pow(float(k) / (tiers - 1), 0.8))
+
+
+## The outline of tier `k` of a tower (empty when it has shrunk to nothing).
+static func tier_shape(bld: WorldGen.Building, pts: PackedVector2Array, k: int) -> PackedVector2Array:
+	if k == 0:
+		return pts
+	var step := minf(bld.width, bld.depth) * (0.40 / bld.tiers if bld.mega else 0.13)
+	return TownPlan.inset(pts, step * k)
+
+
+## A high-rise: tiers stepping back, faces whose windows are drawn by the
+## shader, a glazed lobby on the street, sometimes a spire. The giants
+## (`mega`) take a whole block: lines of neon up their corners, a ring of
+## light at each step, and columns of characters several storeys tall.
 func _tower(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array, lod: int) -> void:
 	var h := bld.height
-	var glass := bld.wall_color.darkened(0.55)
-	var step := minf(bld.width, bld.depth) * 0.13
+	var neon := Props.glowing(bld.neon, Props.NEON)
 	var y0 := -0.6
 	var top := pts
 	for k in bld.tiers:
-		var tier := pts if k == 0 else TownPlan.inset(pts, step * k)
+		var tier := tier_shape(bld, pts, k)
 		if tier.size() < 3:
 			break
 		top = tier
-		var y1 := h
-		if bld.tiers == 2:
-			y1 = h * (0.7 if k == 0 else 1.0)
-		elif bld.tiers == 3:
-			y1 = h * (0.55 if k == 0 else (0.82 if k == 1 else 1.0))
-		_prism(b, tier, y0, y1, bld.wall_color, bld.wall_color.darkened(0.2))
-		if lod <= 1:
-			var from := 4.6 if k == 0 else y0 + 0.8
-			var ribbon_h := y1 - 1.0 - from
-			if ribbon_h > 2.0:
-				for i in tier.size():
-					var p := tier[i]
-					var q := tier[(i + 1) % tier.size()]
-					var length := p.distance_to(q)
-					if length < 4.5:
-						continue
-					var n := TownPlan.normal(p, q)
-					var e := (q - p) / length
-					var bays := maxi(1, int(length / 3.4))
-					var bay_w := length / bays
-					for bay in bays:
-						var c := p + e * ((bay + 0.5) * bay_w) + n * 0.06
-						var half := e * (bay_w * 0.29)
-						Props.quad(b, _v3(c - half, from), _v3(c + half, from), _v3(c + half, from + ribbon_h), _v3(c - half, from + ribbon_h),
-								Vector3(n.x, 0.0, n.y), glass)
+		var y1 := h * tier_top(bld.tiers, k)
+		_lit_prism(b, tier, y0, y1, bld.wall_color, bld.wall_color.darkened(0.3), bld.seed)
+		if bld.mega or (bld.floors >= 24 and lod <= 2):
+			# a ring of light under the step
+			var band := 1.6 if bld.mega else 0.7
+			for i in tier.size():
+				var p := tier[i]
+				var q := tier[(i + 1) % tier.size()]
+				var n := TownPlan.normal(p, q) * 0.12
+				Props.quad(b, _v3(p + n, y1 - band), _v3(q + n, y1 - band), _v3(q + n, y1), _v3(p + n, y1), Vector3(n.x, 0.0, n.y), neon)
+		if bld.mega and lod <= 2:
+			# lines of light up two corners
+			for i in [0, tier.size() / 2]:
+				var c := tier[i]
+				var away := (c - TownPlan.centroid(tier)).normalized()
+				var side := Vector2(-away.y, away.x) * 0.45
+				var at := c + away * 0.25
+				Props.quad(b, _v3(at - side, maxf(y0, 6.0)), _v3(at + side, maxf(y0, 6.0)), _v3(at + side, y1), _v3(at - side, y1), Vector3(away.x, 0.0, away.y), neon)
 		y0 = y1
-	if bld.spire:
-		var c := TownPlan.centroid(top)
-		Props.cone(b, _v3(c, h), TownPlan.radius(top, c) * 0.35, h * 0.16, 4, PI * 0.25, ZINC)
+	var crown := TownPlan.centroid(top)
+	if bld.spire or bld.mega:
+		var tall := h * (0.08 if bld.mega else 0.16)
+		Props.cone(b, _v3(crown, h), TownPlan.radius(top, crown) * (0.22 if bld.mega else 0.35), tall, 4, PI * 0.25, ZINC.darkened(0.3))
+		Props.box(b, _v3(crown, h + tall), Vector3(1.4, 1.4, 1.4), BEACON, true)
+	elif bld.floors >= 20:
+		Props.box(b, _v3(crown, h), Vector3(1.0, 1.0, 1.0), BEACON, true)
+	if bld.sign == WorldGen.SIGN_BANNER and lod <= 2:
+		banners(b, bld, pts)
 	if lod <= 1:
-		face_quad(b, Vector3(0.0, 2.0, -0.08), FRONT, maxf(bld.width - 2.4, 2.0), 3.4, GLASS)
+		face_quad(b, Vector3(0.0, 2.0, -0.08), FRONT, maxf(bld.width - 2.4, 2.0), 3.4, SHOP_LIGHT)
 		face_quad(b, Vector3(0.0, 1.2, -0.11), FRONT, 2.2, 2.4, DOOR)
+
+
+## Columns of giant characters down the lowest tier of a tower: one on
+## its front, and on a giant one on every long side.
+func banners(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array) -> void:
+	var tier_h := bld.height * tier_top(bld.tiers, 0)
+	var count := pts.size()
+	for i in count:
+		var p := pts[i]
+		var q := pts[(i + 1) % count]
+		var length := p.distance_to(q)
+		var front := absf(p.y) < 1.0 and absf(q.y) < 1.0
+		if not (front or (bld.mega and length > 24.0)):
+			continue
+		var n := TownPlan.normal(p, q)
+		var roll := gen.rand_at(int(bld.seed * 8191.0), i, 91)
+		var size := clampf(length * 0.16, 2.2, 13.0 if bld.mega else 5.0)
+		var letters := 3 + int(roll * 4.99)
+		var top := minf(tier_h - 3.0, (26.0 if bld.mega else 14.0) + letters * size + roll * tier_h * 0.5)
+		letters = mini(letters, int((top - 7.0) / size))
+		if letters < 2:
+			continue
+		var along := lerpf(0.22, 0.78, gen.rand_at(int(bld.seed * 8191.0), i, 92))
+		var at := p.lerp(q, along) + n * 0.3
+		var col: Color = WorldGen.NEON_COLORS[(int(bld.seed * 97.0) + i) % WorldGen.NEON_COLORS.size()]
+		_sign_text(b, _v3(at, top - size * 0.5), Vector3(n.x, 0.0, n.y), size, letters, true, col, fposmod(bld.seed + i * 0.173, 1.0))
 
 
 # ---------------------------------------------------------------- industry
@@ -457,7 +652,7 @@ func _factory(b: Props.Buf, bld: WorldGen.Building, pts: PackedVector2Array, lod
 			var q := band[j]
 			if absf(p.x - xa) < 0.01 and absf(q.x - xa) < 0.01:
 				# the steep glazed side
-				Props.quad(b, _v3(p, h), _v3(q, h), _v3(q, heights[j]), _v3(p, heights[i]), Vector3(-1, 0, 0), GLASS.lightened(0.25))
+				Props.quad(b, _v3(p, h), _v3(q, h), _v3(q, heights[j]), _v3(p, heights[i]), Vector3(-1, 0, 0), WINDOW_COLD)
 			elif heights[i] > h + 0.01 or heights[j] > h + 0.01:
 				# the outer wall carries on up to the roof
 				var n := TownPlan.normal(p, q)
@@ -740,7 +935,7 @@ func _street_side(b: Props.Buf, block: WorldGen.Block, edge: int, length: float)
 
 ## Paint and planting along one street, from end to end: a dashed centre
 ## line, or on an avenue a planted strip with a row of trees.
-func _street_marks(b: Props.Buf, town: WorldGen.Town, from: Vector2, to: Vector2, width: float, shift: Vector2, lod: int) -> void:
+func _street_marks(b: Props.Buf, town: WorldGen.Town, index: int, from: Vector2, to: Vector2, width: float, shift: Vector2, lod: int) -> void:
 	var length := from.distance_to(to)
 	if length < 20.0:
 		return
@@ -769,7 +964,12 @@ func _street_marks(b: Props.Buf, town: WorldGen.Town, from: Vector2, to: Vector2
 		while x + 3.0 < length * 0.5 - 7.0:
 			flat_quad(part, x, -0.08, x + 3.0, 0.08, 0.03, MARKING)
 			x += 6.5
-	_put(b, part, _frame((from + to) * 0.5, d, Vector2(d.y, -d.x), town.h, shift))
+	if lod <= 1 and town.city:
+		# manhole covers; town_life.gd makes some of them steam
+		for hole in TownPlan.manholes(index, length, width):
+			flat_disc(part, Vector3(hole.x, 0.025, hole.y), 0.45, 8, MANHOLE)
+			flat_disc(part, Vector3(hole.x, 0.035, hole.y), 0.30, 6, MANHOLE.lightened(0.08))
+	put(b, part, frame((from + to) * 0.5, d, Vector2(d.y, -d.x), town.h, shift))
 
 
 ## A place: paving, and a monument in the middle. The first place of a
@@ -802,7 +1002,7 @@ func _place(b: Props.Buf, town: WorldGen.Town, centre: Vector2, size: float, whi
 	# the arch looks down the first avenue
 	var gate: Array = town.gates[0]
 	var way: Vector2 = gate[1]
-	_put(b, part, _frame(centre, Vector2(way.y, -way.x), -way, town.h, shift))
+	put(b, part, frame(centre, Vector2(way.y, -way.x), -way, town.h, shift))
 
 
 func _lamp(b: Props.Buf, base: Vector3, n: Vector2) -> void:

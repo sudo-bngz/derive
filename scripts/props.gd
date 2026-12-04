@@ -11,13 +11,30 @@ const TRUNK := Color(0.36, 0.26, 0.17)
 const PINE_TINTS := [Color(0.13, 0.33, 0.20), Color(0.16, 0.38, 0.22), Color(0.11, 0.29, 0.21)]
 const LEAF_TINTS := [Color(0.27, 0.50, 0.18), Color(0.34, 0.55, 0.20), Color(0.42, 0.52, 0.17)]
 const DOOR := Color(0.25, 0.17, 0.12)
-const WINDOW := Color(0.20, 0.27, 0.36)
+const WINDOW := Color(1.0, 0.72, 0.38, 0.5)    # lit at night: see GLOW_* below
 
 
 class Buf:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
+	# The faces of towers and the characters of neon signs go to a surface
+	# of their own, drawn by shaders/lights.gdshader: see town.gd.
+	var lit_v := PackedVector3Array()
+	var lit_n := PackedVector3Array()
+	var lit_c := PackedColorArray()
+	var lit_uv := PackedVector2Array()
+	var lit_uv2 := PackedVector2Array()
+
+
+## What the alpha of a vertex colour means to shaders/props.gdshader.
+const GLOW_NIGHT := 0.75        # glows at night in its own colour
+const WINDOW_LIT := 0.5         # dark glass by day, lit at night
+const NEON := 0.0               # always glowing
+
+
+static func glowing(col: Color, kind: float) -> Color:
+	return Color(col.r, col.g, col.b, kind)
 
 
 var _pine: Array[Buf] = []

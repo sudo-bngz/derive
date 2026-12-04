@@ -10,14 +10,18 @@ extends Node3D
 ## turn is a right turn around the block's corner, and the paths of cars
 ## from different blocks never cross.
 ##
+## Above the avenues of a city, flying cars follow lanes at several
+## heights, both ways; and steam rises from some of the manholes.
+##
 ## Drawing uses MultiMesh: one draw call for all cars (tinted per car), one
-## per kind of walker.
+## per kind of walker, one for the flying cars, one for the steam.
 
 const WorldGen := preload("res://scripts/world_gen.gd")
 const Terrain := preload("res://scripts/terrain.gd")
 const Props := preload("res://scripts/props.gd")
 const Town := preload("res://scripts/town.gd")
 const TownPlan := preload("res://scripts/town_plan.gd")
+const SteamShader := preload("res://shaders/steam.gdshader")
 
 const MAX_CARS := 64
 const MAX_WALKERS := 40            # per kind of walker
@@ -27,6 +31,17 @@ const CAR_SPEED := 7.0             # m/s, about 25 km/h
 const WALK_SPEED := 1.25
 const LANE := 3.5                  # lane centre, measured from the kerb
 const ACTIVE_DISTANCE := 320.0     # nothing moves when the town is farther
+
+const MAX_FLYERS := 360
+const FLY_LEVELS := [36.0, 72.0, 126.0, 205.0]   # metres above the avenue
+const FLY_SPACING := 90.0          # between two cars of a lane
+const FLY_SPEED := 23.0            # m/s, faster in the higher lanes
+const FLY_RANGE := 420.0
+const FLY_SIDE := 4.6              # each direction keeps to its side
+
+const MAX_PUFFS := 150
+const PUFFS := 5                   # per manhole
+const STEAM_RANGE := 75.0
 
 const CAR_TINTS := [
 	Color(0.85, 0.85, 0.87), Color(0.20, 0.21, 0.24), Color(0.60, 0.62, 0.65),
@@ -47,18 +62,15 @@ var _cars: MultiMesh
 var _walkers: Array[MultiMesh] = []
 var _car_i := 0
 var _walker_i: Array = [0, 0, 0, 0]
+var _flyers: MultiMesh
+var _steam: MultiMesh
 
 
 func setup(p_gen: WorldGen, p_terrain: Terrain) -> void:
 	gen = p_gen
 	terrain = p_terrain
 
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 1.0
-	mat.metallic_specular = 0.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := Terrain.make_props_material()
 
 	# a white car body: the instance colour paints it
 	_cars = _make_multimesh(Town.make_car(Color(1.0, 1.0, 1.0)), mat, MAX_CARS, true)
@@ -66,6 +78,49 @@ func setup(p_gen: WorldGen, p_terrain: Terrain) -> void:
 		var look: Array = WALKER_LOOKS[i]
 		var person := Town.make_person(look[0], look[1], look[2], look[3])
 		_walkers.append(_make_multimesh(person, mat, MAX_WALKERS, false))
+	_flyers = _make_multimesh(make_flyer(), mat, MAX_FLYERS, true)
+	_flyers_node().custom_aabb = AABB(Vector3(-1500.0, -5.0, -1500.0), Vector3(3000.0, 320.0, 3000.0))
+
+	var puff := QuadMesh.new()
+	puff.size = Vector2(1.0, 1.0)
+	var steam_mat := ShaderMaterial.new()
+	steam_mat.shader = SteamShader
+	puff.material = steam_mat
+	_steam = MultiMesh.new()
+	_steam.transform_format = MultiMesh.TRANSFORM_3D
+	_steam.use_colors = true
+	_steam.mesh = puff
+	_steam.instance_count = MAX_PUFFS
+	_steam.visible_instance_count = 0
+	var steam_node := MultiMeshInstance3D.new()
+	steam_node.multimesh = _steam
+	steam_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	steam_node.custom_aabb = AABB(Vector3(-1500.0, -5.0, -1500.0), Vector3(3000.0, 30.0, 3000.0))
+	add_child(steam_node)
+
+
+func _flyers_node() -> MultiMeshInstance3D:
+	return get_child(get_child_count() - 1)
+
+
+## A flying car, 4.6 m long, front toward +z: a wedge between two pods,
+## lights fore and aft, and the glow of its lifters underneath.
+static func make_flyer() -> Props.Buf:
+	var b := Props.Buf.new()
+	var body := Color(1.0, 1.0, 1.0)
+	var jet := Color(0.25, 0.85, 1.0, Props.NEON)
+	Props.box(b, Vector3(0.0, 0.0, 0.0), Vector3(1.7, 0.5, 4.6), body, true)
+	Props.box(b, Vector3(0.0, 0.5, -0.3), Vector3(1.4, 0.45, 2.2), Color(0.10, 0.13, 0.17), true)
+	for side in [-1.0, 1.0]:
+		var x: float = side * 1.15
+		Props.box(b, Vector3(x, -0.05, -0.6), Vector3(0.5, 0.4, 2.6), body.darkened(0.45), true)
+		Town.face_quad(b, Vector3(x, 0.15, -1.92), Vector2(0, -1), 0.4, 0.3, jet)
+		Town.face_quad(b, Vector3(side * 0.6, 0.28, 2.32), Vector2(0, 1), 0.34, 0.14, Color(1.0, 0.97, 0.85, Props.NEON))
+		Town.face_quad(b, Vector3(side * 0.6, 0.30, -2.32), Vector2(0, -1), 0.40, 0.12, Color(1.0, 0.10, 0.08, Props.NEON))
+		# a line of light along each pod, to be seen from above
+		Props.quad(b, Vector3(x - 0.06, 0.36, -1.8), Vector3(x + 0.06, 0.36, -1.8), Vector3(x + 0.06, 0.36, 0.6), Vector3(x - 0.06, 0.36, 0.6), Vector3.UP, jet)
+	Props.quad(b, Vector3(-0.6, -0.07, -1.6), Vector3(0.6, -0.07, -1.6), Vector3(0.6, -0.07, 1.6), Vector3(-0.6, -0.07, 1.6), Vector3.DOWN, jet)
+	return b
 
 
 func _make_multimesh(buf: Props.Buf, mat: Material, count: int, tinted: bool) -> MultiMesh:
@@ -95,10 +150,12 @@ func _make_multimesh(buf: Props.Buf, mat: Material, count: int, tinted: bool) ->
 
 
 ## Call every frame with the player's absolute world position.
-func update(player: Vector2) -> void:
+func update(player: Vector2, night: float) -> void:
 	var town := gen.town_at(player.x, player.y)
 	if town == null or gen.town_distance(player.x, player.y, town) > ACTIVE_DISTANCE:
 		_show(0, [0, 0, 0, 0])
+		_flyers.visible_instance_count = 0
+		_steam.visible_instance_count = 0
 		return
 
 	# this node sits at the town centre, at road level: the plan's own frame
@@ -116,6 +173,102 @@ func update(player: Vector2) -> void:
 	for block in gen.blocks_near(town, here, CAR_RANGE):
 		_animate_block(block, now, here.distance_to(block.center) < WALKER_RANGE + block.radius)
 	_show(_car_i, _walker_i)
+	if town.city:
+		_fly(town, here, now)
+		_puff(town, here, now, night)
+	else:
+		_flyers.visible_instance_count = 0
+		_steam.visible_instance_count = 0
+
+
+## Flying cars: lanes above each avenue, at several heights, both ways.
+## Like everything here, where a car is depends only on the clock.
+func _fly(town: WorldGen.Town, here: Vector2, now: float) -> void:
+	var slot := 0
+	for index in town.streets.size():
+		var street: Array = town.streets[index]
+		var width: float = street[2]
+		if width < 18.0:
+			continue
+		var a: Vector2 = street[0]
+		var b: Vector2 = street[1]
+		var length := a.distance_to(b)
+		if length < FLY_SPACING * 2.0:
+			continue
+		var d := (b - a) / length
+		var along := (here - a).dot(d)
+		var nearest := a + d * clampf(along, 0.0, length)
+		if here.distance_to(nearest) > FLY_RANGE:
+			continue
+		var side := Vector2(-d.y, d.x)
+		var count := int(length / FLY_SPACING)
+		for level in FLY_LEVELS.size():
+			# avenues cross over a place at different heights
+			var y: float = FLY_LEVELS[level] + (index % 5) * 5.0
+			var speed := FLY_SPEED * (0.8 + 0.18 * level)
+			for way in 2:
+				var lane := index * 8 + level * 2 + way
+				var shift := now * speed + fposmod(lane * 37.7, FLY_SPACING)
+				for k in count:
+					if slot >= MAX_FLYERS:
+						break
+					var s := fposmod(k * FLY_SPACING + shift, count * FLY_SPACING)
+					if s > length:
+						continue
+					var at := s if way == 0 else length - s
+					if absf(at - along) > FLY_RANGE:
+						continue
+					var pos := a + d * at + side * (FLY_SIDE if way == 0 else -FLY_SIDE)
+					var dir := d if way == 0 else -d
+					# they slip in and out of sight at the ends of the avenue
+					var grow := clampf(minf(s, length - s) / 45.0, 0.02, 1.0)
+					var bob := sin(now * 0.9 + lane + k * 1.3) * 0.5
+					_flyers.set_instance_transform(slot, Transform3D(
+							Basis(Vector3.UP, atan2(dir.x, dir.y)).scaled(Vector3(grow, grow, grow)),
+							Vector3(pos.x, y + bob, pos.y)))
+					_flyers.set_instance_color(slot, CAR_TINTS[posmod(lane * 3 + k * 5, CAR_TINTS.size())])
+					slot += 1
+	_flyers.visible_instance_count = slot
+
+
+## Steam from the manholes near the player: a few puffs each, rising,
+## spreading and thinning.
+func _puff(town: WorldGen.Town, here: Vector2, now: float, night: float) -> void:
+	var slot := 0
+	var grey := Color(0.74, 0.74, 0.76).lerp(Color(0.30, 0.29, 0.36), night)
+	for index in town.streets.size():
+		var street: Array = town.streets[index]
+		var a: Vector2 = street[0]
+		var b: Vector2 = street[1]
+		var length := a.distance_to(b)
+		if length < 20.0:
+			continue
+		var d := (b - a) / length
+		var along := clampf((here - a).dot(d), 0.0, length)
+		if here.distance_to(a + d * along) > STEAM_RANGE:
+			continue
+		var across := Vector2(-d.y, d.x)
+		var mid := (a + b) * 0.5
+		var width: float = street[2]
+		for hole in TownPlan.manholes(index, length, width):
+			if hole.z < 0.5:
+				continue
+			var spot := mid + d * hole.x + across * hole.y
+			if spot.distance_to(here) > STEAM_RANGE:
+				continue
+			var phase := fposmod(hole.x * 0.37 + index * 0.61, 1.0)
+			for j in PUFFS:
+				if slot >= MAX_PUFFS:
+					break
+				var age := fposmod(now * 0.21 + float(j) / PUFFS + phase, 1.0)
+				var sway := Vector2(sin(now * 0.6 + j * 2.1 + phase * 20.0), cos(now * 0.5 + j * 1.3)) * (age * 0.5)
+				var size := 0.6 + age * 2.6
+				_steam.set_instance_transform(slot, Transform3D(
+						Basis.IDENTITY.scaled(Vector3(size, size, size)),
+						Vector3(spot.x + sway.x + age * 0.9, 0.25 + age * 5.5, spot.y + sway.y)))
+				_steam.set_instance_color(slot, Color(grey.r, grey.g, grey.b, sin(age * PI) * 0.34))
+				slot += 1
+	_steam.visible_instance_count = slot
 
 
 func _animate_block(block: WorldGen.Block, now: float, with_walkers: bool) -> void:
