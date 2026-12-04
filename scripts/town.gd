@@ -97,6 +97,9 @@ func _init(p_gen: WorldGen, p_props: Props) -> void:
 		_parked.append(make_car(col))
 		_parked_fine.append(make_fine_car(col, i, true))
 	_lorry = make_lorry(Color(0.20, 0.36, 0.60))
+	# paint and glass, not masonry: no texture on vehicles
+	for vehicle: Props.Buf in _parked + _parked_fine + [_lorry]:
+		Props.mark(vehicle, Props.PLAIN)
 
 
 # ------------------------------------------------------------- primitives

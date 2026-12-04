@@ -79,6 +79,7 @@ func setup(p_gen: WorldGen, p_terrain: Terrain) -> void:
 	terrain = p_terrain
 
 	var mat := Terrain.make_props_material()
+	mat.set_shader_parameter("detail", 0.0)      # cars and people: no texture
 
 	# a white car body: the instance colour paints it
 	_cars = _make_multimesh(Town.make_fine_car(Color(1.0, 1.0, 1.0), 0), mat, MAX_FINE_CARS, true)

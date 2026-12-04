@@ -62,6 +62,7 @@ water.
 | [docs/world-generation.md](docs/world-generation.md) | How the world is computed from the seed, and how to reshape it |
 | [docs/towns.md](docs/towns.md) | Towns, cities and country roads: street plans (places, radial avenues, polygon blocks), buildings, industry, street furniture, traffic and walkers |
 | [docs/real-cities.md](docs/real-cities.md) | A real city at the centre of the world, from OpenStreetMap: getting Paris, what is taken from the map, the file format |
+| [docs/textures.md](docs/textures.md) | The seven textures made with alea, where each goes, how to make others |
 | [docs/atmosphere.md](docs/atmosphere.md) | Day and night, the sky, the haze, giant towers, neon signs, flying cars, steam |
 | [docs/interiors.md](docs/interiors.md) | Going inside buildings (flats, shops, offices, malls, factories) and the map |
 | [docs/sound.md](docs/sound.md) | Ambiences, footsteps and music, made with alea, and how to make them again |
@@ -93,6 +94,7 @@ shaders/               Sky, haze, glowing surfaces, tower faces and signs, steam
 assets/signs/          The characters of the neon signs (glyphs.png, build.py)
 assets/cities/         Real cities, converted from OpenStreetMap (Monaco is included)
 tools/osm/             Download a city from OpenStreetMap and convert it
+assets/textures/        Ground, rock, asphalt, paving, concrete, brick, foliage, made with alea
 assets/cars/           The cars, as GLB, made with alea (car.alea, build.sh)
 assets/ads/            Advertisements for the towers' screens, made with alea
 assets/stones/         Stones to find, as GLB, made with alea (stones.alea, build.sh)
