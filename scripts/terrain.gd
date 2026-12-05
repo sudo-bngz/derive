@@ -46,7 +46,8 @@ var _lights_mat: ShaderMaterial
 var _chunks := {}       # Vector2i -> MeshInstance3D
 var _chunk_lod := {}    # Vector2i -> int
 var _wanted := {}       # Vector2i -> int
-var _center := Vector2i(2147483647, 2147483647)
+const _NOWHERE := Vector2i(2147483647, 2147483647)
+var _center := _NOWHERE
 
 var _mutex := Mutex.new()
 var _sem := Semaphore.new()
@@ -127,7 +128,9 @@ func set_view_radius(radius: int) -> void:
 	if radius == view_radius:
 		return
 	view_radius = radius
-	_retarget()
+	# before the first update the terrain does not know where the player is
+	if _center != _NOWHERE:
+		_retarget()
 
 
 ## Number of chunks currently displayed (for debugging / tuning).
