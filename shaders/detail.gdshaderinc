@@ -15,8 +15,10 @@ uniform sampler2D tex_concrete : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_brick : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_foliage : filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_glass : filter_linear_mipmap, repeat_enable;
-// how much the pictures show: 0 not at all, 1 fully
+// how much the pictures show: 0 not at all, 1 fully; dr_detail is the
+// quality level's (perf.gd), detail the material's own
 uniform float detail = 0.85;
+global uniform float dr_detail;
 
 // A wall: brick where the paint is brick red, concrete elsewhere.
 // `at` is in metres along the wall and up; dx, dy are its change from one
@@ -41,5 +43,5 @@ float floor_detail(vec2 at, vec2 dx, vec2 dy, vec3 paint) {
 }
 
 vec3 with_detail(vec3 colour, float grey) {
-	return colour * mix(1.0, grey * 2.0, detail);
+	return colour * mix(1.0, grey * 2.0, detail * dr_detail);
 }

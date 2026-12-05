@@ -12,6 +12,7 @@ const Audio := preload("res://scripts/audio.gd")
 const FALLBACK_CITIES: Array[String] = ["monaco"]
 const SkyDome := preload("res://scripts/sky.gd")
 const Skyline := preload("res://scripts/skyline.gd")
+const Perf := preload("res://scripts/perf.gd")
 
 const RECENTER_DISTANCE := 2048.0
 
@@ -44,6 +45,7 @@ var world_map: WorldMap
 var audio: Audio
 var sky: SkyDome
 var skyline: Skyline
+var perf: Perf
 var _env: Environment
 var _sun: DirectionalLight3D
 
@@ -90,6 +92,11 @@ func _ready() -> void:
 	interiors.name = "Interiors"
 	interiors.setup(gen, terrain, player, _env, _sun, outside)
 	add_child(interiors)
+
+	perf = Perf.new()
+	perf.name = "Perf"
+	add_child(perf)
+	perf.setup(self)
 
 	world_map = WorldMap.new()
 	world_map.name = "Map"

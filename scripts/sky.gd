@@ -85,6 +85,13 @@ func setup(p_gen: WorldGen, env: Environment, light: DirectionalLight3D, view_ra
 	_apply()
 
 
+## How far the world is drawn, in chunks: the haze ends there.
+func set_reach(view_radius: int) -> void:
+	_reach = view_radius * WorldGen.CHUNK_SIZE
+	_env.fog_depth_end = _reach - 24.0
+	_apply()
+
+
 ## Call every frame. `eye` is the viewer in the scene, `where` the player's
 ## absolute position; `fast` runs the clock at an hour per second.
 func update(delta: float, eye: Vector3, where: Vector2, fast: bool) -> void:

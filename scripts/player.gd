@@ -126,6 +126,15 @@ func toggle_map() -> void:
 		map_panel.visible = not map_panel.visible
 
 
+## The controllers (null without a headset).
+func left_hand() -> XRController3D:
+	return _left
+
+
+func right_hand() -> XRController3D:
+	return _right
+
+
 ## Horizontal direction the player looks in.
 func heading() -> Vector2:
 	var view := camera.global_transform.basis
