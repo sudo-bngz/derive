@@ -711,13 +711,12 @@ func _building(b: Props.Buf, bld: WorldGen.Building, lod: int) -> void:
 		_blade_sign(b, bld, h)
 
 
-## A window of a street front: most are dark, some are lit at night.
+## A window of a street front: the window of a room, which lights up and
+## goes dark on its own (shaders/rooms.gdshaderinc); a few stay dark.
 func _pane(x: int, z: int) -> Color:
 	var roll := gen.rand_at(x, z, 77)
-	if roll < 0.26:
-		return WINDOW_WARM
-	if roll < 0.33:
-		return WINDOW_COLD
+	if roll < 0.85:
+		return Props.room_window(gen.rand_at(x, z, 78))
 	return GLASS
 
 

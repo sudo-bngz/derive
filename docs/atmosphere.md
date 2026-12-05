@@ -85,6 +85,27 @@ colour says how (`props.gd`):
 At night a city also raises the ambient light around you, which stands in for
 its street lamps. Lamps do not light the ground under them.
 
+## Rooms behind the windows
+
+![Windows of every colour, some with blinds](night-rooms.jpg)
+
+Every window is a room with its own life (`shaders/rooms.gdshaderinc`):
+
+- **On and off.** Each window has its own clock, from 25 seconds to two
+  minutes: at each tick the light may go on or off, so across a tower
+  there is always someone coming home or leaving. About 10 % of the rooms
+  are lit by day and 40 % at night, more in busy towers. A light that has
+  just come on stutters for a moment, like a tube starting.
+- **Colours.** A bulb (orange), a warm ceiling light, fluorescent tubes
+  (blue-white), a television whose light jumps with its pictures, and one
+  room in four in colour: red curtains, pink, violet, green or cyan lamps.
+  Each room has its own brightness.
+- **Inside**, seen from close: the pool of light around the lamp, blinds in
+  one room in five, a curtain half drawn in one in six.
+
+The windows of the street fronts of low buildings live the same way. Shop
+windows stay lit at night.
+
 ## Towers
 
 ![Above the tower district at night](night-above.jpg)
