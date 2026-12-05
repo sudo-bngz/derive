@@ -47,8 +47,9 @@ void fragment() {
 	if (COLOR.a > 0.5) {
 		vec3 wall = mix(vec3(dot(base, vec3(0.299, 0.587, 0.114))), base, saturation) * brightness;
 		float glassy = step(0.5, UV2.y);
-		float stone = wall_detail(UV, uv_dx, uv_dy, base);
-		float mirror = textureGrad(tex_glass, UV / 24.0, uv_dx / 24.0, uv_dy / 24.0).r;
+		// the Low quality level reads no texture at all
+		float stone = dr_detail > 0.0 ? wall_detail(UV, uv_dx, uv_dy, base) : 0.5;
+		float mirror = dr_detail > 0.0 ? textureGrad(tex_glass, UV / 24.0, uv_dx / 24.0, uv_dy / 24.0).r : 0.5;
 		wall = mix(with_detail(wall, stone), wall * 0.5, glassy);
 		vec2 cell = UV / vec2(mix(3.2, 1.6, glassy), 3.8);
 		vec2 id = floor(cell);

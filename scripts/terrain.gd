@@ -122,6 +122,14 @@ func town_builder() -> TownBuilder:
 	return _town_builder
 
 
+## Changes how far the world is drawn, in chunks; nearer chunks are kept.
+func set_view_radius(radius: int) -> void:
+	if radius == view_radius:
+		return
+	view_radius = radius
+	_retarget()
+
+
 ## Number of chunks currently displayed (for debugging / tuning).
 func chunk_count() -> int:
 	return _chunks.size()

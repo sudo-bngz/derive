@@ -33,7 +33,8 @@ Quest 2 are unverified.
 3. Without a headset the game starts in desktop mode: click to capture the
    mouse, `W A S D` to move (`Z Q S D` on AZERTY), `Shift` to run, `F` to fly
    (you fly where you look; `Space` / `C` go up / down), `M` or `Tab` for the
-   map, hold `T` to make the hours pass.
+   map, hold `T` to make the hours pass. `F3` shows the frame rate, `F2`
+   changes the quality level, `F4` runs a recorded flight that measures it.
 
 To run it on the headset, see [docs/quest-setup.md](docs/quest-setup.md).
 
@@ -76,6 +77,7 @@ main.tscn              One node; everything else is created in code
 scripts/
   main.gd              OpenXR start-up, light, water, per-frame loop
   sky.gd               The hour: sky dome, light, haze
+  perf.gd              Frame-rate overlay, quality levels, recorded flight (for the headset)
   skyline.gd           The towers of distant cities
   world_gen.gd         The world as maths: height, colour, trees, villages
   terrain.gd           Chunk streaming on worker threads, levels of detail

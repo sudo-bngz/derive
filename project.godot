@@ -43,3 +43,7 @@ dr_night={
 "type": "float",
 "value": 0.0
 }
+dr_detail={
+"type": "float",
+"value": 1.0
+}

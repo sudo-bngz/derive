@@ -4,3 +4,5 @@ android/
 *.aab
 .DS_Store
 tools/osm/cache/
+build/
+openxr_action_map.tres

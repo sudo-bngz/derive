@@ -38,7 +38,7 @@ void fragment() {
 	vec3 base = vertex_tint(COLOR.rgb, OUTPUT_IS_SRGB);
 	float a = COLOR.a;
 	vec3 graded = mix(vec3(dot(base, vec3(0.299, 0.587, 0.114))), base, saturation) * brightness;
-	if (a > 0.9 && detail > 0.0) {
+	if (a > 0.9 && detail * dr_detail > 0.0) {
 		// where the picture is read: from above, or from the side that faces us most
 		vec2 top = world_at.xz;
 		vec2 side = abs(world_n.x) > abs(world_n.z) ? world_at.zy : world_at.xy;
